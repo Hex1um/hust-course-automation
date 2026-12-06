@@ -317,3 +317,15 @@ bash batch_run.sh <tabId> <CID1> <CID2> ...
 2. **不要**用 `url_contains: smartcourse.hust.edu.cn` 作为完成条件——
    登录页 URL 的 `service` 参数里含这个字符串，会误判为"已到达"。
    建议不带完成条件，用 `bsk request-help` 让用户人工确认。
+
+---
+
+## 6. 另一种任务：整张「结束性考核」试卷
+
+上面的流程是「逐章视频 + 单元测试」。课程里还可能出现一次性交卷的整卷考核，
+入口在「作业 / 考试 → 考试 → 结束性考核」，结构、作答方式、交卷确认都不同。
+
+- 题库答案与依据：[`05-final-exam-answers.md`](05-final-exam-answers.md)
+- 实战踩坑与复查清单：[`06-final-exam-experience.md`](06-final-exam-experience.md)
+- 可复用脚本：[`../tools/smartcourse/final_exam.py`](../tools/smartcourse/final_exam.py)
+- Agent 提示词：[`../prompts/04-final-exam.md`](../prompts/04-final-exam.md)

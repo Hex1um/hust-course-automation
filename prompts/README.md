@@ -1,6 +1,6 @@
 # 提示词模板（直接粘给 Agent）
 
-这三个文件是**自包含**的：把整个文件内容作为任务提示词粘给任意具备浏览器控制能力（browser-skill / bsk）的 Agent，它就能独立完成任务，不需要再读本仓库其它文档。
+这四个文件是**自包含**的：把整个文件内容作为任务提示词粘给任意具备浏览器控制能力（browser-skill / bsk）的 Agent，它就能独立完成任务，不需要再读本仓库其它文档。
 
 ## 怎么选
 
@@ -9,6 +9,7 @@
 | 优学习 / `courseweb.ulearning.cn` / 思政类网课 | [`01-ulearning.md`](01-ulearning.md) |
 | 智慧课程 / `smartcourse.hust.edu.cn` / 大学英语词汇课 | [`02-smartcourse.md`](02-smartcourse.md) |
 | 其它没见过的课程平台 | [`03-generic-platform.md`](03-generic-platform.md) |
+| 智慧课程 / 整张「结束性考核」试卷 | [`04-final-exam.md`](04-final-exam.md) |
 
 ## 使用前要替换的占位符
 

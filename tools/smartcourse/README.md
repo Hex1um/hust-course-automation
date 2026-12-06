@@ -23,6 +23,8 @@ vi config.sh     # 填 courseId / clazzid / cpi / enc / openc / session / tab
 | `run_chapter.sh` | 单章完整流水线 |
 | `batch_run.sh` | 多章批处理 + 逐章验证 |
 | `finish_video.sh` | 超长视频/中断后续播补完 |
+| `final_exam.py` | 整张「结束性考核」：读题 / 单选 / 多选 / 填空 / 复查 / 交卷 |
+| `final_exam_fill.js` | 填空题 UEditor contenteditable 批量写入片段 |
 
 ## 用法
 

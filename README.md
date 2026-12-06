@@ -85,15 +85,34 @@ cp config.example.sh config.sh && vi config.sh
 bash batch_run.sh <tab_id> 100001 100002 100003
 ```
 
-### 2.5 不想自己动手？把提示词直接丢给 Agent
+### 2.5 整张「结束性考核」试卷
 
-`prompts/` 下有三份**自包含**的提示词模板，复制粘贴即可让任意具备 bsk 能力的 Agent 独立完成任务：
+```bash
+cd tools/smartcourse
+python final_exam.py --session SID read
+python final_exam.py --session SID answer e47          # 单选
+python final_exam.py --session SID answer e285 e287    # 多选
+python final_exam.py --session SID fill 统筹发展和安全  # 填空
+python final_exam.py --session SID review              # 第 50 题 → 整卷复查
+# 人工复核后（不可逆）：
+python final_exam.py --session SID submit --yes
+```
+
+填空编辑器是嵌套 iframe 里的 `contenteditable`，`bsk fill` 会假成功，
+必须用脚本内置的 `evaluate` 写入。题库答案见
+[`docs/05-final-exam-answers.md`](docs/05-final-exam-answers.md)，
+踩坑复盘见 [`docs/06-final-exam-experience.md`](docs/06-final-exam-experience.md)。
+
+### 2.6 不想自己动手？把提示词直接丢给 Agent
+
+`prompts/` 下有四份**自包含**的提示词模板，复制粘贴即可让任意具备 bsk 能力的 Agent 独立完成任务：
 
 | 模板 | 适用场景 |
 |---|---|
 | [`prompts/01-ulearning.md`](prompts/01-ulearning.md) | 优学习 / 思政类网课 |
 | [`prompts/02-smartcourse.md`](prompts/02-smartcourse.md) | 智慧课程 / 大学英语词汇课 |
 | [`prompts/03-generic-platform.md`](prompts/03-generic-platform.md) | 没见过的平台（教 Agent 自己逆向判据） |
+| [`prompts/04-final-exam.md`](prompts/04-final-exam.md) | 智慧课程 / 整张结束性考核试卷 |
 
 模板里已经内置：环境自检、完成判据、防错规则（不许并行 / 不许猜密码 / 练习先校验后提交）、
 异常处理表、以及**强制输出逐章验证表**。详见 [`prompts/README.md`](prompts/README.md)。
@@ -108,12 +127,15 @@ bash batch_run.sh <tab_id> 100001 100002 100003
 │   ├── 01-ulearning.md          # 优学习：页面结构、完成判据、6x 方案、答题流程
 │   ├── 02-smartcourse.md        # 智慧课程：三层 iframe、1x 规则、quizdo 脚本详解
 │   ├── 03-bsk-environment.md    # bsk 环境、daemon 保活、evaluate/ref 的坑
-│   └── 04-pitfalls.md           # 故障速查总表
+│   ├── 04-pitfalls.md           # 故障速查总表
+│   ├── 05-final-exam-answers.md # 结束性考核：50 题答案与依据
+│   └── 06-final-exam-experience.md # 整卷作答 + 交卷踩坑复盘
 ├── prompts/
-│   ├── README.md                # 三份模板怎么选、占位符怎么填
+│   ├── README.md                # 四份模板怎么选、占位符怎么填
 │   ├── 01-ulearning.md          # 优学习：可整段粘给 Agent 的任务提示词
 │   ├── 02-smartcourse.md        # 智慧课程：同上（含自包含脚本）
-│   └── 03-generic-platform.md   # 陌生平台：逆向方法论提示词
+│   ├── 03-generic-platform.md   # 陌生平台：逆向方法论提示词
+│   └── 04-final-exam.md         # 整张结束性考核试卷提示词
 ├── tools/
 │   ├── env.sh                   # 环境初始化（PATH / BSK_AUTO_START / SESSION）
 │   ├── ulearning/
@@ -131,6 +153,8 @@ bash batch_run.sh <tab_id> 100001 100002 100003
 │       ├── run_chapter.sh       # 单章流水线
 │       ├── batch_run.sh         # 多章批处理 + 逐章验证
 │       ├── finish_video.sh      # 超长视频/中断后续播补完
+│       ├── final_exam.py        # 整张结束性考核：读题/作答/填空/复查/交卷
+│       ├── final_exam_fill.js   # 填空题 contenteditable 批量写入片段
 │       └── README.md
 ├── LICENSE
 └── README.md
@@ -165,7 +189,9 @@ bash batch_run.sh <tab_id> 100001 100002 100003
 
 ## 5. 免责声明
 
-- 本项目是**个人学习效率工具**与平台机制研究记录，不包含任何账号、密码、Cookie 或课程私有数据。
+- 本项目是**个人学习效率工具**与平台机制研究记录，不包含任何账号、密码或 Cookie。
+- `docs/05-final-exam-answers.md` 是个人复习用的题库整理，可能随平台抽题/换序失效；
+  请遵守所在学校/平台的学术诚信规定，不要用于违规用途。
 - 使用前请确认符合所在学校/平台的课程规定；因使用产生的后果由使用者自行承担。
 - 平台前端随时可能改版，脚本中的选择器与判据需要按 `docs/04-pitfalls.md` 的思路重新定位。
 
