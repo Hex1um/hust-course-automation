@@ -117,6 +117,19 @@ python final_exam.py --session SID submit --yes
 模板里已经内置：环境自检、完成判据、防错规则（不许并行 / 不许猜密码 / 练习先校验后提交）、
 异常处理表、以及**强制输出逐章验证表**。详见 [`prompts/README.md`](prompts/README.md)。
 
+### 2.7 油猴脚本：整站自动刷课 + 自动答题
+
+来自 guiheng123 的 [`tampermonkey/smartcourse.js`](tampermonkey/smartcourse.js)（本仓库已修改）是另一条路线：
+不用 bsk，直接在浏览器里跑，覆盖超星与智慧华科大白标站。v1.11.0 新增两点：
+
+| 能力 | 行为 |
+|---|---|
+| 无密钥自动降级 | 答题模式选「AI 直连」但 **API 密钥留空**时，不再打默认 OpenAI 地址，直接走免费 `https://text.pollinations.ai/openai`（`openai-fast`，无 Authorization）。面板徽标会显示 `Pollinations 免费`。本地模型 / 密钥写在 URL 里的网关请切「自定义接口」。 |
+| 站点自适应 | 遇到非示例站点（`*.chaoxing.com` / `smartcourse.hust.edu.cn` 之外），先抽取只含结构（iframe path、id/class、元素计数）的页面指纹，调用模型生成 JSON 适配配置，覆盖空间地址、下一节文案、模块路径白名单与 `Q_SELECTORS`，按域名缓存。面板「站点自适应 / 重新识别本站」可手动重跑。 |
+
+> 站点自适应会在首次访问陌生域名时调用一次模型（无密钥则走上面的免费源），只发送结构指纹，不发送正文、Cookie 或 token。
+> 模型给的选择器逐条用 `querySelector` 验证，非法项丢弃并沿用内置默认值。
+
 ---
 
 ## 3. 仓库结构
@@ -156,6 +169,8 @@ python final_exam.py --session SID submit --yes
 │       ├── final_exam.py        # 整张结束性考核：读题/作答/填空/复查/交卷
 │       ├── final_exam_fill.js   # 填空题 contenteditable 批量写入片段
 │       └── README.md
+├── tampermonkey/
+│   └── smartcourse.js           # 油猴脚本 v1.11.0：无密钥降级 + 陌生站点模型自适应
 ├── LICENSE
 └── README.md
 ```

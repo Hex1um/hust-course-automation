@@ -2,8 +2,8 @@
 // ==UserScript==
 // @name         超星学习通 · 自动刷课 + 自定义API答题
 // @namespace    local.chaoxing.auto
-// @version      1.10.9
-// @description  自动播放/静音/倍速/防暂停/自动下一节/刷完回个人空间；答题支持直连大模型（内置提示词，只需填地址+密钥）或自定义接口。v1.10.9 文档平滑滚动改为连续匀速、中途不停：常驻 rAF 循环按「滚动速度」一直下滚，翻页间隔只当看门狗（查完成标记 / 到底 / 循环断了重启），不再走一段停两秒。v1.10.8 文档自动翻页改为平滑滚动：按「滚动速度」(px/秒，默认 600) 逐帧滑过去，不再瞬移；面板「文档 / PPT」新增平滑开关与速度滑杆，改完即生效（后台标签页 rAF 被暂停时自动改为直接跳，进度不停）。v1.10.7 补齐文档阅读器路径：智慧华科大实际用的是 /pan-smartcourse/screen/v2/file_…（v1.10.6 只认 /mooc-ans/screen/file，真机仍被判成 unknown）；现在 /screen/〔vN/〕file 与 /pan-smartcourse/screen/ 都认。v1.10.6 修复文档自动翻页：正文在 modules/pdf 外壳里面的 screen 阅读器 frame，旧规则不认这条路径，DocModule 从未在那里启动；现在纳入文档角色，并改成"先找真正的滚动容器再按像素推"（窗口或内部 overflow 容器）。文档 frame 启动时会打一行 [文档诊断]。v1.10.5 解析页判据加入「我的答案：」：有些模板交卷后只标"我的答案"、不显示"正确答案"，旧判据漏掉后仍会重新作答。v1.10.4 修复交卷后又触发答题、然后报「找不到对应选项」：提交后的解析页/成绩页仍保留题目 DOM，旧逻辑把「正确答案：/答案解析：」当成新卷子重答一遍；现在会识别解析页并停止作答。提交记录也加了「作业家族」兜底（交卷后 URL 丢掉 workAnswerId 时仍能命中）。v1.10.3 修复简答/论述题填不进去：编辑区在独立的富文本编辑器 iframe 里（iframe#ueditor_0），底座 textarea 的 id 可能是 answer663140 这种写法（不是 answerEditorNNNN），旧逻辑把答案写进 display:none 的底座；现在认 id、走 UE.getEditor().setContent()+sync()，拿不到实例就直接写 iframe 的 body 并派发 input/keyup/change，写不进去不再谎报成功。「结构诊断」会扫同源 frame 树，并把填空元素真身打出来。v1.10.1 修复「5 并发比逐题还慢」：去掉并发派发前那个 150ms 的 sleep 闸门（后台标签页会把短定时器钳到 1 秒以上，逐题没有它所以反而不受影响），现在取到号立即发请求。v1.10.0 新增「并发作答」模式：仍然每题一个请求，但同时在飞最多 N 路（默认 5，面板可调）。v1.9.0 新增「仅播放视频」模式：自动停用 AI 做题，视频播完直接下一节。v1.9.1 修复：「仅播放视频」在顶层看不到播放器时会等够超时就误跳下一节 —— 改由视频 frame 心跳兜底，没播完绝不跳。v1.8.0 适配智慧华科大（smartcourse.hust.edu.cn）等学校白标站
+// @version      1.11.0
+// @description  自动播放/静音/倍速/防暂停/自动下一节/刷完回个人空间；答题支持直连大模型（内置提示词，只需填地址+密钥）或自定义接口。v1.11.0 未填 API 密钥自动降级到免费 Pollinations；陌生站点先调用模型生成选择器适配并缓存。v1.10.9 文档平滑滚动改为连续匀速、中途不停：常驻 rAF 循环按「滚动速度」一直下滚，翻页间隔只当看门狗（查完成标记 / 到底 / 循环断了重启），不再走一段停两秒。v1.10.8 文档自动翻页改为平滑滚动：按「滚动速度」(px/秒，默认 600) 逐帧滑过去，不再瞬移；面板「文档 / PPT」新增平滑开关与速度滑杆，改完即生效（后台标签页 rAF 被暂停时自动改为直接跳，进度不停）。v1.10.7 补齐文档阅读器路径：智慧华科大实际用的是 /pan-smartcourse/screen/v2/file_…（v1.10.6 只认 /mooc-ans/screen/file，真机仍被判成 unknown）；现在 /screen/〔vN/〕file 与 /pan-smartcourse/screen/ 都认。v1.10.6 修复文档自动翻页：正文在 modules/pdf 外壳里面的 screen 阅读器 frame，旧规则不认这条路径，DocModule 从未在那里启动；现在纳入文档角色，并改成"先找真正的滚动容器再按像素推"（窗口或内部 overflow 容器）。文档 frame 启动时会打一行 [文档诊断]。v1.10.5 解析页判据加入「我的答案：」：有些模板交卷后只标"我的答案"、不显示"正确答案"，旧判据漏掉后仍会重新作答。v1.10.4 修复交卷后又触发答题、然后报「找不到对应选项」：提交后的解析页/成绩页仍保留题目 DOM，旧逻辑把「正确答案：/答案解析：」当成新卷子重答一遍；现在会识别解析页并停止作答。提交记录也加了「作业家族」兜底（交卷后 URL 丢掉 workAnswerId 时仍能命中）。v1.10.3 修复简答/论述题填不进去：编辑区在独立的富文本编辑器 iframe 里（iframe#ueditor_0），底座 textarea 的 id 可能是 answer663140 这种写法（不是 answerEditorNNNN），旧逻辑把答案写进 display:none 的底座；现在认 id、走 UE.getEditor().setContent()+sync()，拿不到实例就直接写 iframe 的 body 并派发 input/keyup/change，写不进去不再谎报成功。「结构诊断」会扫同源 frame 树，并把填空元素真身打出来。v1.10.1 修复「5 并发比逐题还慢」：去掉并发派发前那个 150ms 的 sleep 闸门（后台标签页会把短定时器钳到 1 秒以上，逐题没有它所以反而不受影响），现在取到号立即发请求。v1.10.0 新增「并发作答」模式：仍然每题一个请求，但同时在飞最多 N 路（默认 5，面板可调）。v1.9.0 新增「仅播放视频」模式：自动停用 AI 做题，视频播完直接下一节。v1.9.1 修复：「仅播放视频」在顶层看不到播放器时会等够超时就误跳下一节 —— 改由视频 frame 心跳兜底，没播完绝不跳。v1.8.0 适配智慧华科大（smartcourse.hust.edu.cn）等学校白标站
 // @license      MIT
 // @author       guiheng123
 // @match        *://*.chaoxing.com/*
@@ -12,6 +12,8 @@
 // @match        *://*.chaoxing.cn/*
 // @match        *://smartcourse.hust.edu.cn/*
 // @include      *://smartcourse.hust.edu.cn/*
+// v1.11.0：允许在陌生站点注入，由「站点自适应」先调用模型生成该站的选择器配置
+// @match        *://*/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -215,6 +217,7 @@
       return {
         id: 'hust',
         name: '智慧华科大',
+        known: true,
         /*
          * 刷完课之后去哪。课程列表在反代下没有稳定的公开路径（还常带登录态参数），
          * 与其猜一个会 404 的地址，不如回门户首页 —— 面板里可以随时改成自己的页面。
@@ -225,9 +228,20 @@
     return {
       id: 'chaoxing',
       name: '超星学习通',
+      known: true,
       spaceUrl: 'https://i.mooc.chaoxing.com/space/index',
     };
   })();
+  /*
+   * v1.11.0：未知站点的适配位。
+   * 内置站点只留 known:true；其它域名由 SITE_ADAPTER 调模型生成并填进来。
+   * 默认值与脚本既有判据完全一致，模型没回来时行为不变。
+   */
+  SITE.known = !!SITE.known;
+  SITE.adapted = false;
+  SITE.nextTexts = ['下一节', '下一章', '下一课'];
+  SITE.moduleNames = '';
+  SITE.videoSelectors = ['video'];
 
   /*
    * 个人空间默认地址 —— 抽成常量，因为它有**两个**使用点：
@@ -413,6 +427,13 @@
      * 就得有这么一条只读通路。排查"回填失败"时它是第一手段。
      */
     dryRun: false,
+    /*
+     * v1.11.0：站点自适应。
+     * 内置站点（超星 / 智慧华科大）不需要它；换了陌生域名时，脚本先调用模型
+     * 读取页面结构指纹并生成一份选择器配置（空间地址 / 下一节文案 / 题目选择器等），
+     * 缓存到 GM 存储后复用。关掉它就退回"只认内置站点"的老行为。
+     */
+    autoAdapt: true,
     apiMode: 'ai',
 
     // ---- 答题 · AI 模式 ----
@@ -449,6 +470,8 @@
 
   const STORE_KEY = 'cx_auto_config';
   const LOG_KEY = 'cx_auto_logbuf';
+  /* v1.11.0：每个域名一份模型生成的站点适配配置（跟全局配置分开，避免互相污染） */
+  const SITE_PROFILE_KEY = 'cx_auto_site_profile_v1';
   /*
    * 版本号在代码里的唯一来源。
    *
@@ -456,7 +479,7 @@
    * 升到 1.4.3 时就漏改了，用户拿到的日志会标错版本，排查时被误导。
    * bench/version-test.js 会强制校验这两处相等。
    */
-  const SCRIPT_VERSION = '1.10.9';
+  const SCRIPT_VERSION = '1.11.0';
   /*
    * v1.3.0 答题配置里的占位地址。
    * 它跟 v1.4.0 的默认值不同，所以在做"用户是否改过地址"的判断时必须显式排除，
@@ -1366,7 +1389,9 @@
    */
   function modulePathIs(path, names) {
     try {
-      return new RegExp(`/(?:ananas/)?modules/(?:${names})/`, 'i').test(path);
+      // v1.11.0：自适应站点可以换模块名（lecture/quiz/...），内置站点行为不变
+      const useNames = SITE.moduleNames || names;
+      return new RegExp(`/(?:ananas/)?modules/(?:${useNames})/`, 'i').test(path);
     } catch (e) { return false; }
   }
 
@@ -1429,8 +1454,10 @@
     }
 
     // 2) DOM 兜底：URL 不匹配时看页面里有什么（放在 isTop 之前，见上方注释）
-    if (document.querySelector('.TiMu, .questionLi, .queBox, .mark_item')) return 'work';
-    if (document.querySelector('video')) return 'video';
+    if (document.querySelector(questionAny() || '.TiMu, .questionLi, .queBox, .mark_item')) return 'work';
+    if ((SITE.videoSelectors || ['video']).some((sel) => {
+      try { return !!document.querySelector(sel); } catch (e) { return false; }
+    })) return 'video';
 
     // 3) 顶层壳（目录 + iframe），既没有题目也没有视频
     if (isTop) return 'top';
@@ -2704,7 +2731,7 @@
   }
 
   function findNextButtonIn(root) {
-    const texts = ['下一节', '下一章', '下一课'];
+    const texts = (SITE.nextTexts && SITE.nextTexts.length) ? SITE.nextTexts : ['下一节', '下一章', '下一课'];
     const nodes = root.querySelectorAll(
       'a, button, div[class*="next"], span[class*="next"], .jb_btn, .orientationright, #right1, .prev_next'
     );
@@ -3061,6 +3088,39 @@
 
   /* ==== AI 答题纯函数 END ==== */
 
+  /*
+   * v1.11.0：无密钥自动降级到免费 Pollinations。
+   *
+   * 老逻辑在 apiMode='ai' 但 apiKey 为空时，仍会拿默认 OpenAI 地址发一次必然失败的请求，
+   * 然后只靠 fallbackAnswer 收场 —— 对第一次用的人就是"点了没反应"。
+   * 现在把「没填密钥」当作明确信号：直接用 Pollinations 的 OpenAI 兼容端点，
+   * CORS 全开、无需 Authorization，答题用的 system prompt 原样复用。
+   *
+   * 仍然保留自定义模式：本地模型 / 密钥写在 URL 里的网关，请切到「自定义接口」。
+   */
+  const FREE_AI = {
+    endpoint: 'https://text.pollinations.ai/openai',
+    model: 'openai-fast',
+    label: 'Pollinations 免费',
+  };
+
+  /** 统一的 AI 提供方解析：答题 / 面板测试 / 徽标共用，避免三处逻辑走偏。 */
+  function resolveAIProvider() {
+    if (CONFIG.apiMode === 'custom') {
+      return { endpoint: CONFIG.apiUrlCustom, model: '', free: false, label: '自定义接口' };
+    }
+    const hasKey = !!String(CONFIG.apiKey || '').trim();
+    if (!hasKey) {
+      return { endpoint: FREE_AI.endpoint, model: FREE_AI.model, free: true, label: FREE_AI.label };
+    }
+    return {
+      endpoint: resolveChatEndpoint(CONFIG.apiUrl, CONFIG.apiUrlFull),
+      model: String(CONFIG.apiModel || '').trim() || 'gpt-4o-mini',
+      free: false,
+      label: 'AI 直连',
+    };
+  }
+
   const Q_SELECTORS = {
     // 题目容器（按优先级）
     container: ['.TiMu', '.questionLi', '.queBox', '.mark_item', '.subject_describe'],
@@ -3129,11 +3189,201 @@
     dialogBtn: ['a', 'button', 'input[type="button"]', 'input[type="submit"]', '[class*="btn"]'],
   };
 
-  /** 题目容器合并成一个选择器，用于"这个文档里有没有题"的快速判断 */
-  const QUESTION_ANY = Q_SELECTORS.container.join(',');
+  /**
+   * 题目容器合并成一个选择器，用于"这个文档里有没有题"的快速判断。
+   * v1.11.0 改成函数：自适应站点会在运行时替换 Q_SELECTORS.container，
+   * 常量快照会继续用旧的超星选择器。
+   */
+  function questionAny() { return Q_SELECTORS.container.join(','); }
 
   /** 弹层里的按钮元素，合并成一个选择器 */
   const DIALOG_BTN_ANY = Q_SELECTORS.dialogBtn.join(',');
+
+  /*
+   * ============================================================
+   * v1.11.0 · 站点自适应
+   * ============================================================
+   * 内置站点是超星 / 智慧华科大（SITE.known=true）。换到陌生域名时，
+   * 不再要求用户手改十几个选择器：先抽取一份**只含结构、不含正文/凭据**的页面指纹，
+   * 交给模型生成一份 JSON 适配配置，缓存到 GM 存储并覆盖 SITE / Q_SELECTORS。
+   *
+   * 几个刻意的设计：
+   *  1) 只发 DOM 结构（标签、id、class、iframe path），不发页面正文、Cookie、token；
+   *  2) 模型给的选择器逐条用 querySelector 验证，非法的一律丢弃并沿用默认值；
+   *  3) 配置按域名分开存，不会把 A 学校的规则带到 B 学校；
+   *  4) 子 frame 只读缓存，只有顶层才真正发请求，避免一层页面打 N 次模型。
+   */
+  const SITE_ADAPTER = (() => {
+    const KEY = SITE_PROFILE_KEY + ':' + HOST;
+
+    function load() {
+      try { return GM_getValue(KEY, null); } catch (e) { return null; }
+    }
+    function save(p) {
+      try { GM_setValue(KEY, p); } catch (e) { warn('站点配置缓存失败', e); }
+    }
+    function cleanList(v, fallback, max) {
+      if (!Array.isArray(v)) return fallback.slice();
+      const out = [];
+      const limit = max || 8;
+      for (const item of v) {
+        const t = String(item == null ? '' : item).trim();
+        if (!t || t.length > 160) continue;
+        try { document.querySelector(t); } catch (e) { continue; }
+        if (out.indexOf(t) < 0) out.push(t);
+        if (out.length >= limit) break;
+      }
+      return out.length ? out : fallback.slice();
+    }
+    function apply(p) {
+      if (!p || typeof p !== 'object') return false;
+      if (p.id) SITE.id = String(p.id).slice(0, 40);
+      if (p.name) SITE.name = String(p.name).slice(0, 20);
+      if (p.spaceUrl && /^https?:\/\//i.test(String(p.spaceUrl))) {
+        SITE.spaceUrl = String(p.spaceUrl).slice(0, 300);
+      }
+      if (Array.isArray(p.nextTexts)) SITE.nextTexts = cleanList(p.nextTexts, SITE.nextTexts, 8);
+      if (p.moduleNames && /^[a-z0-9_|]+$/i.test(String(p.moduleNames))) {
+        SITE.moduleNames = String(p.moduleNames).slice(0, 120);
+      }
+      if (Array.isArray(p.videoSelectors)) {
+        SITE.videoSelectors = cleanList(p.videoSelectors, SITE.videoSelectors, 6);
+      }
+      const s = p.selectors || {};
+      for (const k of Object.keys(Q_SELECTORS)) {
+        if (Array.isArray(s[k])) Q_SELECTORS[k] = cleanList(s[k], Q_SELECTORS[k], 8);
+      }
+      SITE.adapted = true;
+      SITE.adaptNotes = String(p.notes || '').slice(0, 120);
+      return true;
+    }
+    function sample(sel) {
+      const out = [];
+      try {
+        for (const el of Array.from(document.querySelectorAll(sel)).slice(0, 8)) {
+          const cls = String(el.className || '').split(/\s+/).filter(Boolean).slice(0, 3).join('.');
+          const t = el.id ? ('#' + el.id) : (cls ? ('.' + cls) : el.tagName.toLowerCase());
+          if (out.indexOf(t) < 0) out.push(t.slice(0, 80));
+        }
+      } catch (e) { /* 选择器不合法就跳过 */ }
+      return out;
+    }
+    function fingerprint() {
+      const iframes = Array.from(document.querySelectorAll('iframe')).slice(0, 20).map((f) => {
+        let src = '';
+        try { src = String(f.src || ''); } catch (e) { /* 忽略 */ }
+        try { src = new URL(src, location.href).pathname; } catch (e) { /* 保留原样 */ }
+        return src.slice(0, 120);
+      }).filter(Boolean);
+      return JSON.stringify({
+        title: String(document.title || '').slice(0, 60),
+        path: String(location.pathname || '').slice(0, 160),
+        iframes,
+        buttons: sample('button, a.btn, [class*="btn"]'),
+        article: sample('article, section, .content, .list, [class*="item"]'),
+        inputs: sample('input[type="text"], textarea, [contenteditable="true"]'),
+      }).slice(0, 2500);
+    }
+
+    const ADAPT_PROMPT = [
+      '你是浏览器自动化配置生成器。目标站点不是已内置的超星/智慧华科大。',
+      '请根据给出的页面结构指纹，输出一份 JSON 站点适配配置，供一个已有的刷课脚本使用。',
+      '只输出一个纯 JSON 对象，不要 markdown 代码块，不要解释。',
+      '字段（全部可选，拿不准就省略，脚本会沿用默认）：',
+      '{',
+      '  "id": "站点英文 id",',
+      '  "name": "站点中文名，10字内",',
+      '  "spaceUrl": "该站首页或个人空间完整 URL（必须 http(s)）",',
+      '  "nextTexts": ["下一节", "下一章", "下一课" 这类真实按钮文案，最多8条],',
+      '  "moduleNames": "模块路径白名单，如 video|lecture|work|quiz|read|pdf",',
+      '  "videoSelectors": ["video", "video-js video" 这类视频元素选择器，最多6条],',
+      '  "selectors": {',
+      '    "container": ["题目容器选择器"],',
+      '    "stem": ["题干选择器"],',
+      '    "option": ["选项行选择器"],',
+      '    "blank": ["填空输入框选择器"],',
+      '    "submit": ["提交按钮选择器"],',
+      '    "dialogConfirm": ["确认弹窗确定按钮选择器"]',
+      '  },',
+      '  "notes": "一句话说明适配依据，30字内"',
+      '}',
+      '要求：',
+      '1) 选择器必须是合法 CSS，优先用指纹里真实出现的 id/class；',
+      '2) 每个数组最多8条，不要泛化到 document 或 body；',
+      '3) 不要输出 Cookie、token、query 参数、个人姓名等敏感信息；',
+      '4) 只输出 JSON。',
+    ].join('\n');
+
+    function parseModelText(res) {
+      let j = null;
+      try { j = JSON.parse(res.responseText); } catch (e) { /* 纯文本 */ }
+      let text = '';
+      if (j) { try { text = pickModelText(j) || ''; } catch (e) { text = ''; } }
+      if (!text) text = String(res.responseText || '');
+      const a = text.indexOf('{');
+      const b = text.lastIndexOf('}');
+      if (a < 0 || b <= a) return null;
+      try { return JSON.parse(text.slice(a, b + 1)); } catch (e) { return null; }
+    }
+
+    async function generate(timeoutMs) {
+      const provider = resolveAIProvider();
+      if (!provider.endpoint) return null;
+      const headers = { 'Content-Type': 'application/json' };
+      if (!provider.free && CONFIG.apiKey) {
+        headers.Authorization = 'Bearer ' + String(CONFIG.apiKey).trim();
+      }
+      const res = await request({
+        url: provider.endpoint,
+        method: 'POST',
+        headers,
+        data: JSON.stringify({
+          model: provider.model,
+          messages: [
+            { role: 'system', content: ADAPT_PROMPT },
+            { role: 'user', content: '站点主机名：' + HOST + '\n页面结构指纹：\n' + fingerprint() },
+          ],
+          temperature: 0.1,
+          stream: false,
+        }),
+        timeout: timeoutMs || 15000,
+      }, { retry: 0 });
+      return parseModelText(res);
+    }
+
+    async function ensure(opts) {
+      opts = opts || {};
+      if (!CONFIG.autoAdapt) return null;
+      const cached = load();
+      if (opts.noGenerate) {
+        if (cached && !SITE.known) apply(cached);
+        return cached;
+      }
+      if (SITE.known) {
+        if (cached && apply(cached)) return cached;
+        return null;
+      }
+      if (cached && !opts.force && apply(cached)) {
+        log(`[站点自适应] 使用缓存配置：${SITE.name}（${HOST}）`);
+        return cached;
+      }
+      log(`[站点自适应] 陌生站点 ${HOST}，调用模型生成适配配置（${resolveAIProvider().label}）…`);
+      let p = null;
+      try { p = await generate(opts.timeoutMs || 15000); }
+      catch (e) { warn('[站点自适应] 模型调用失败:', (e && e.message) || e); }
+      if (p && apply(p)) {
+        p.host = HOST;
+        p.at = Date.now();
+        save(p);
+        log(`[站点自适应] 已适配 ${SITE.name}（${HOST}）：${SITE.adaptNotes || '模型生成'}`);
+        return p;
+      }
+      warn('[站点自适应] 没能拿到可用配置，沿用内置选择器');
+      return null;
+    }
+
+    return { ensure, load, save, apply, fingerprint };
+  })();
 
   /*
    * 弹层类名的关键词。
@@ -3298,7 +3548,7 @@
    */
   function questionRoot() {
     try {
-      if (document.querySelector(QUESTION_ANY)) return document;
+      if (document.querySelector(questionAny())) return document;
     } catch (e) { /* 选择器异常，继续往下试 */ }
 
     let frames = [];
@@ -3308,7 +3558,7 @@
         const d = f.contentDocument;               // 跨域时抛异常或为 null
         if (!d) continue;
         if (markedByScript(d)) continue;           // 那一层有自己的脚本实例，别抢
-        if (d.querySelector(QUESTION_ANY)) return d;
+        if (d.querySelector(questionAny())) return d;
       } catch (e) { /* 跨域，跳过 */ }
     }
     return null;
@@ -8085,10 +8335,14 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
      * 真正格式特殊的网关，走 custom 模式。
      */
     async askAI(questions) {
-      const endpoint = resolveChatEndpoint(CONFIG.apiUrl, CONFIG.apiUrlFull);
+      const provider = resolveAIProvider();
+      const endpoint = provider.endpoint;
       if (!endpoint) {
         warn('未填写 API 地址，跳过答题');
         return this.fallback(questions);
+      }
+      if (provider.free) {
+        log(`[免费源] 未填 API 密钥 → 自动降级到 ${provider.label}（${provider.model}，无 Authorization）`);
       }
 
       const payload = questions.map((q) => ({
@@ -8100,10 +8354,10 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
 
       const system = String(CONFIG.promptTemplate || '').trim() || DEFAULT_PROMPT;
       const headers = { 'Content-Type': 'application/json' };
-      if (CONFIG.apiKey) headers.Authorization = 'Bearer ' + String(CONFIG.apiKey).trim();
+      if (!provider.free && CONFIG.apiKey) headers.Authorization = 'Bearer ' + String(CONFIG.apiKey).trim();
 
       const body = JSON.stringify({
-        model: CONFIG.apiModel || 'gpt-4o-mini',
+        model: provider.model,
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: '题目如下（JSON 数组）：\n' + JSON.stringify(payload) },
@@ -8113,27 +8367,17 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       });
 
       /*
-       * 密钥为空时：照发，但**不重试**。
-       *
-       * 为什么不像 `apiUrl` 为空那样直接 return fallback() ——
-       * 因为"密钥为空"未必是漏填，有两种合法情形会让它为空而请求照样成立：
-       *   · 密钥写在地址的 query 里（有些网关就是 ?api_key=xxx）；
-       *   · 本地模型（Ollama / LM Studio / vLLM）本来就不要密钥。
-       * 硬拦会把这几种用法一起打死，那是在修一个 bug 的同时造一个更大的。
-       *
-       * 但"空密钥 + 地址不可达"这个组合，恰恰是**第一次配的人**最容易踩的：
-       * 他会盯着「请求中」挂几分钟（3 次 × 60s 超时），然后得出"脚本卡死了"。
-       * 而配置类问题重试多少次都是同样的结果，所以这里只试一次。
+       * v1.11.0：空密钥已经在上面对齐到 Pollinations 免费源，不再走"必失败还等 3 分钟"的老路。
+       * 非空密钥仍按原逻辑重试；免费源给一次机会就够，失败直接走兜底。
        */
-      const noKey = !CONFIG.apiKey;
+      const noKey = provider.free;
       if (noKey) {
-        warn('AI 模式下密钥为空。若你的接口不需要密钥（本地模型，或密钥写在地址里）请忽略；' +
-             '否则这次请求多半会被拒 —— 去面板填上，本次不重试。');
+        apiLog('未填密钥 → 免费源单次请求；如需密钥写在 URL 里或本地模型，请切「自定义接口」');
       }
 
       const qtag = questions.map((q) => q.id).join(',');
-      apiLog(`请求答题 API（AI 模式）: ${endpoint} · ${CONFIG.apiModel || '默认模型'} · ` +
-             `题目 ${qtag} · 请求体 ${body.length}B · 密钥 ${noKey ? '**未填**' : `已填（${String(CONFIG.apiKey).length} 字符）`}`);
+      apiLog(`请求答题 API（${provider.label}）: ${endpoint} · ${provider.model} · ` +
+             `题目 ${qtag} · 请求体 ${body.length}B · 密钥 ${provider.free ? '不需密钥' : `已填（${String(CONFIG.apiKey).length} 字符）`}`);
       let res;
       try {
         res = await this.callApi('ai', endpoint, {
@@ -8719,7 +8963,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           if (!isVisible(b)) continue;
           if (!isDialogConfirm(buttonText(b))) continue;
           if (submitBtn && (b === submitBtn || (submitBtn.contains && submitBtn.contains(b)))) continue;
-          if (b.closest && b.closest(QUESTION_ANY)) continue;
+          if (b.closest && b.closest(questionAny())) continue;
           if (!inPopupLike(b)) continue;
           return b;
         }
@@ -9773,6 +10017,9 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           <div class="row"><span>仅播放视频</span><input type="checkbox" id="videoOnly" ${c.videoOnly ? 'checked' : ''}></div>
           <div class="row"><span>刷完回个人空间</span><input type="checkbox" id="gotoSpaceWhenDone" ${c.gotoSpaceWhenDone ? 'checked' : ''}></div>
           <div class="row"><span>空间地址</span><input type="text" id="spaceUrl" value="${esc(c.spaceUrl)}" placeholder="${SPACE_URL_DEFAULT}"></div>
+          <div class="row"><span>站点自适应</span><input type="checkbox" id="autoAdapt" ${c.autoAdapt ? 'checked' : ''}></div>
+          <div class="row"><span>站点识别</span><button class="lnk" id="btnAdaptSite">重新识别本站</button></div>
+          <p class="tip" id="siteAdaptTip">当前站点：${esc(SITE.name)}（${esc(HOST)}）${SITE.adapted ? ' · 已由模型适配' : ''}</p>
           <div class="row"><span>倍速</span>
             <select id="videoSpeed">
               ${[1, 1.25, 1.5, 1.75, 2].map((s) => `<option value="${s}" ${Number(c.videoSpeed) === s ? 'selected' : ''}>${s}x</option>`).join('')}
@@ -9811,7 +10058,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
         </div>
 
         <div class="sec">
-          <h4>答题 <span class="badge" id="modeBadge">${c.apiMode === 'custom' ? '自定义接口' : 'AI 直连'}</span></h4>
+          <h4>答题 <span class="badge" id="modeBadge">${resolveAIProvider().label}</span></h4>
           <div class="row"><span>启用</span><input type="checkbox" id="answerEnabled" ${c.answerEnabled ? 'checked' : ''}></div>
           <p class="tip" id="voNoteAnswer" style="display:none"><b>「仅播放视频」已开启</b>：AI 做题自动停用 —— 不抓题、不作答、不提交，这个开关暂时不可用（原值保留，关掉「仅播放视频」自动恢复）。</p>
           <div class="row"><span>题旁显示进度</span><input type="checkbox" id="showProgress" ${c.showProgress ? 'checked' : ''}></div>
@@ -9851,6 +10098,8 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
             <p class="tip">
               地址填 <b>base</b> 即可（如 <code>https://api.openai.com/v1</code>），脚本自动补 <code>/chat/completions</code>；
               兼容 OpenAI / DeepSeek / 通义 / 各类中转站。只有路径不规则的网关才需要勾「完整路径」。
+              <b>v1.11.0：密钥留空会自动降级到免费 Pollinations（openai-fast，无需 Key）</b>，地址/模型栏可不填；
+              若要把密钥写在 URL 里或用本地模型，请切「自定义接口」。
               提示词里必须保留 <code>id</code> 与 <code>answer</code> 的输出约定，否则回填会失败。
             </p>
           </div>
@@ -10060,7 +10309,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
         $('aiFields').style.display = custom ? 'none' : 'block';
         $('customFields').style.display = custom ? 'block' : 'none';
         const badge = $('modeBadge');
-        if (badge) badge.textContent = custom ? '自定义接口' : 'AI 直连';
+        if (badge) badge.textContent = resolveAIProvider().label;
       };
 
       $('apiMode').addEventListener('change', (e) => {
@@ -10068,6 +10317,24 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
         applyMode();
         log(`答题模式切换为 ${e.target.value === 'custom' ? '自定义接口' : 'AI 直连'}`);
       });
+
+      /* v1.11.0：密钥一填/一清，徽标立刻反映"免费源 ↔ 直连"的真实状态 */
+      $('apiKey').addEventListener('input', () => {
+        saveConfig({ apiKey: $('apiKey').value.trim() });
+        applyMode();
+      });
+
+      /* v1.11.0：手动重新识别本站（换版式 / 模型给错了选择器时用） */
+      $('btnAdaptSite').onclick = async () => {
+        this.flash('正在调用模型识别本站结构…');
+        const p = await SITE_ADAPTER.ensure({ force: true, timeoutMs: 20000 });
+        const tipEl = $('siteAdaptTip');
+        if (tipEl) {
+          tipEl.textContent = `当前站点：${SITE.name}（${HOST}）` +
+            (SITE.adapted ? ' · 已由模型适配' : ' · 内置规则');
+        }
+        this.flash(p ? `站点适配完成：${SITE.name}` : '站点适配失败，详见日志');
+      };
 
       // 提示词改坏了能一键还原，否则用户只能去 Storage 里手改
       $('btnResetPrompt').onclick = () => {
@@ -10098,6 +10365,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
         answerConcurrency: Math.max(1, Math.min(10, Number($('answerConcurrency').value) || 5)),
         answerRetries: Math.max(0, Math.min(5, Number($('answerRetries').value) || 0)),
         dryRun: $('dryRun').checked,
+        autoAdapt: $('autoAdapt').checked,
         videoJumpToEnd: $('videoJumpToEnd').checked,
         videoJumpMinProgress: Math.max(0, Math.min(600, Number($('videoJumpMinProgress').value) || 0)),
         completeSelectors: $('completeSelectors').value.trim(),
@@ -10196,7 +10464,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           : `请求进行中: 第 ${reqs.attempt}/${reqs.total} 次，已 ${Math.round((reqs.elapsedMs || 0) / 1000)}s`);
         const lines = [
           `脚本版本: ${SCRIPT_VERSION}`,
-          `站点: ${SITE.name}（${HOST}）`,
+          `站点: ${SITE.name}（${HOST}）${SITE.adapted ? ' · 模型适配' : ' · 内置规则'}`,
           `角色: ${CURRENT_ROLE}${isTop ? '（顶层）' : '（子 frame）'}`,
           `同源 frame 层数: ${dom.docs().length}`,
           `JS 堆占用: ${memInfo()}`,
@@ -10441,21 +10709,22 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
             return;
           }
 
-          const endpoint = resolveChatEndpoint(CONFIG.apiUrl, CONFIG.apiUrlFull);
+          const provider = resolveAIProvider();
+          const endpoint = provider.endpoint;
           if (!endpoint) return line('[测试] ✗ 还没填 API 地址');
-          line(`[测试] AI 模式 · 端点 ${endpoint} · 模型 ${CONFIG.apiModel || 'gpt-4o-mini'}`);
-          line(`[测试] 密钥 ${CONFIG.apiKey ? `已填（${CONFIG.apiKey.trim().length} 字符）` : '未填'}`);
+          line(`[测试] ${provider.label} · 端点 ${endpoint} · 模型 ${provider.model}`);
+          line(`[测试] 密钥 ${provider.free ? '不需密钥（已自动降级到免费 Pollinations）' : `已填（${CONFIG.apiKey.trim().length} 字符）`}`);
 
           line(`[测试] 正在请求 ${redactUrl(endpoint)} …（单次超时 ${Math.round((CONFIG.apiTimeout || 30000) / 1000)}s，超时不重试）`);
           const headers = { 'Content-Type': 'application/json' };
-          if (CONFIG.apiKey) headers.Authorization = 'Bearer ' + CONFIG.apiKey.trim();
+          if (!provider.free && CONFIG.apiKey) headers.Authorization = 'Bearer ' + CONFIG.apiKey.trim();
           const t0 = Date.now();
           const res = await request({
             url: endpoint,
             method: 'POST',
             headers,
             data: JSON.stringify({
-              model: CONFIG.apiModel || 'gpt-4o-mini',
+              model: provider.model,
               messages: [
                 { role: 'system', content: String(CONFIG.promptTemplate || '').trim() || DEFAULT_PROMPT },
                 { role: 'user', content: '题目如下（JSON 数组）：\n' + payload },
@@ -12773,6 +13042,14 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
   let CURRENT_ROLE = 'unknown';
 
   async function main() {
+    /*
+     * v1.11.0：先做站点自适应，再判角色。
+     * 子 frame 只读缓存（不重复打模型）；顶层遇到陌生域名才真正调用模型。
+     * 适配失败也只 warn，不拦住脚本 —— 老站点行为完全不变。
+     */
+    SITE_ADAPTER.ensure({ noGenerate: true });
+    if (isTop && !SITE.known) await SITE_ADAPTER.ensure({ timeoutMs: 12000 });
+
     const role = detectRole();
     CURRENT_ROLE = role;
     log(`frame 角色: ${role} | ${location.href.slice(0, 90)}`);
