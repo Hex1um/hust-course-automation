@@ -14,8 +14,6 @@
 // @match        *://*.chaoxing.cn/*
 // @match        *://smartcourse.hust.edu.cn/*
 // @include      *://smartcourse.hust.edu.cn/*
-// v1.14.0：允许在陌生站点注入，由「站点自适应」先调用模型生成该站的选择器配置
-// @match        *://*/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -31,6 +29,7 @@
  * ------------------------------------------------------------------
  * v1.14.1  加上 @updateURL / @downloadURL，指向 GitHub 仓库 main 分支的
  *          tampermonkey/smartcourse.js，油猴可自动检测新版本。
+ *          需要适配的网站请用户手动添加，不能写匹配所有网站。
  * v1.14.0  合并 PR #1 的任务范围 / 全屏翻页 / 面板精简之后，重新加回两项能力：
  *          ① 答题选「AI 直连」但 API 密钥留空时，自动降级到免费 Pollinations
  *             （text.pollinations.ai/openai，openai-fast，无 Authorization）；
