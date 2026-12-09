@@ -2,7 +2,9 @@
 // ==UserScript==
 // @name         超星学习通 · 自动刷课 + 自定义API答题
 // @namespace    local.chaoxing.auto
-// @version      1.14.0
+// @version      1.14.1
+// @updateURL    https://raw.githubusercontent.com/Hex1um/hust-course-automation/refs/heads/main/tampermonkey/smartcourse.js
+// @downloadURL  https://raw.githubusercontent.com/Hex1um/hust-course-automation/refs/heads/main/tampermonkey/smartcourse.js
 // @description  任务范围可选：播放视频 / 文档阅读 / AI 答题任意勾选，只做勾选的任务（三项全不勾 = 完全停止）；自动下一节 / 刷完回个人空间；文档先全屏翻到底再退出（速度可调）；答题支持直连大模型（内置提示词，只需填地址+密钥）或自定义接口。v1.14.0：未填 API 密钥自动降级到免费 Pollinations；陌生站点先调用模型生成选择器适配并缓存。详细说明见面板底部「帮助 / 功能说明」。
 // @license      MIT
 // @author       guiheng123
@@ -27,6 +29,8 @@
 /*
  * 版本变更记录
  * ------------------------------------------------------------------
+ * v1.14.1  加上 @updateURL / @downloadURL，指向 GitHub 仓库 main 分支的
+ *          tampermonkey/smartcourse.js，油猴可自动检测新版本。
  * v1.14.0  合并 PR #1 的任务范围 / 全屏翻页 / 面板精简之后，重新加回两项能力：
  *          ① 答题选「AI 直连」但 API 密钥留空时，自动降级到免费 Pollinations
  *             （text.pollinations.ai/openai，openai-fast，无 Authorization）；
@@ -574,7 +578,7 @@
    * 升到 1.4.3 时就漏改了，用户拿到的日志会标错版本，排查时被误导。
    * bench/version-test.js 会强制校验这两处相等。
    */
-  const SCRIPT_VERSION = '1.14.0';
+  const SCRIPT_VERSION = '1.14.1';
   /*
    * v1.3.0 答题配置里的占位地址。
    * 它跟 v1.4.0 的默认值不同，所以在做"用户是否改过地址"的判断时必须显式排除，
