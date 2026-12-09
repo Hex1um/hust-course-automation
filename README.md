@@ -120,7 +120,7 @@ python final_exam.py --session SID submit --yes
 ### 2.7 油猴脚本：整站自动刷课 + 自动答题
 
 来自 guiheng123 的 [`tampermonkey/smartcourse.js`](tampermonkey/smartcourse.js)（本仓库已修改）是另一条路线：
-不用 bsk，直接在浏览器里跑，覆盖超星与智慧华科大白标站。v1.11.0 新增两点：
+不用 bsk，直接在浏览器里跑，覆盖超星与智慧华科大白标站。已在 PR #1（任务范围 / 全屏翻页 / 面板精简，v1.13.1）之上合并为 **v1.14.0**，保留两项增强：
 
 | 能力 | 行为 |
 |---|---|
@@ -129,6 +129,9 @@ python final_exam.py --session SID submit --yes
 
 > 站点自适应会在首次访问陌生域名时调用一次模型（无密钥则走上面的免费源），只发送结构指纹，不发送正文、Cookie 或 token。
 > 模型给的选择器逐条用 `querySelector` 验证，非法项丢弃并沿用内置默认值。
+
+PR #1 同时带来了：任务范围三选（视频 / 文档 / 答题，可全不选 = 停止）、文档先全屏翻到底再退出、
+面板长说明收进「帮助 / 功能说明」。合并后 `@version` 为 **1.14.0**。
 
 ---
 

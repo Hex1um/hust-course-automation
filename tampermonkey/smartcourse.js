@@ -2,8 +2,8 @@
 // ==UserScript==
 // @name         超星学习通 · 自动刷课 + 自定义API答题
 // @namespace    local.chaoxing.auto
-// @version      1.11.0
-// @description  自动播放/静音/倍速/防暂停/自动下一节/刷完回个人空间；答题支持直连大模型（内置提示词，只需填地址+密钥）或自定义接口。v1.11.0 未填 API 密钥自动降级到免费 Pollinations；陌生站点先调用模型生成选择器适配并缓存。v1.10.9 文档平滑滚动改为连续匀速、中途不停：常驻 rAF 循环按「滚动速度」一直下滚，翻页间隔只当看门狗（查完成标记 / 到底 / 循环断了重启），不再走一段停两秒。v1.10.8 文档自动翻页改为平滑滚动：按「滚动速度」(px/秒，默认 600) 逐帧滑过去，不再瞬移；面板「文档 / PPT」新增平滑开关与速度滑杆，改完即生效（后台标签页 rAF 被暂停时自动改为直接跳，进度不停）。v1.10.7 补齐文档阅读器路径：智慧华科大实际用的是 /pan-smartcourse/screen/v2/file_…（v1.10.6 只认 /mooc-ans/screen/file，真机仍被判成 unknown）；现在 /screen/〔vN/〕file 与 /pan-smartcourse/screen/ 都认。v1.10.6 修复文档自动翻页：正文在 modules/pdf 外壳里面的 screen 阅读器 frame，旧规则不认这条路径，DocModule 从未在那里启动；现在纳入文档角色，并改成"先找真正的滚动容器再按像素推"（窗口或内部 overflow 容器）。文档 frame 启动时会打一行 [文档诊断]。v1.10.5 解析页判据加入「我的答案：」：有些模板交卷后只标"我的答案"、不显示"正确答案"，旧判据漏掉后仍会重新作答。v1.10.4 修复交卷后又触发答题、然后报「找不到对应选项」：提交后的解析页/成绩页仍保留题目 DOM，旧逻辑把「正确答案：/答案解析：」当成新卷子重答一遍；现在会识别解析页并停止作答。提交记录也加了「作业家族」兜底（交卷后 URL 丢掉 workAnswerId 时仍能命中）。v1.10.3 修复简答/论述题填不进去：编辑区在独立的富文本编辑器 iframe 里（iframe#ueditor_0），底座 textarea 的 id 可能是 answer663140 这种写法（不是 answerEditorNNNN），旧逻辑把答案写进 display:none 的底座；现在认 id、走 UE.getEditor().setContent()+sync()，拿不到实例就直接写 iframe 的 body 并派发 input/keyup/change，写不进去不再谎报成功。「结构诊断」会扫同源 frame 树，并把填空元素真身打出来。v1.10.1 修复「5 并发比逐题还慢」：去掉并发派发前那个 150ms 的 sleep 闸门（后台标签页会把短定时器钳到 1 秒以上，逐题没有它所以反而不受影响），现在取到号立即发请求。v1.10.0 新增「并发作答」模式：仍然每题一个请求，但同时在飞最多 N 路（默认 5，面板可调）。v1.9.0 新增「仅播放视频」模式：自动停用 AI 做题，视频播完直接下一节。v1.9.1 修复：「仅播放视频」在顶层看不到播放器时会等够超时就误跳下一节 —— 改由视频 frame 心跳兜底，没播完绝不跳。v1.8.0 适配智慧华科大（smartcourse.hust.edu.cn）等学校白标站
+// @version      1.14.0
+// @description  任务范围可选：播放视频 / 文档阅读 / AI 答题任意勾选，只做勾选的任务（三项全不勾 = 完全停止）；自动下一节 / 刷完回个人空间；文档先全屏翻到底再退出（速度可调）；答题支持直连大模型（内置提示词，只需填地址+密钥）或自定义接口。v1.14.0：未填 API 密钥自动降级到免费 Pollinations；陌生站点先调用模型生成选择器适配并缓存。详细说明见面板底部「帮助 / 功能说明」。
 // @license      MIT
 // @author       guiheng123
 // @match        *://*.chaoxing.com/*
@@ -12,7 +12,7 @@
 // @match        *://*.chaoxing.cn/*
 // @match        *://smartcourse.hust.edu.cn/*
 // @include      *://smartcourse.hust.edu.cn/*
-// v1.11.0：允许在陌生站点注入，由「站点自适应」先调用模型生成该站的选择器配置
+// v1.14.0：允许在陌生站点注入，由「站点自适应」先调用模型生成该站的选择器配置
 // @match        *://*/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setValue
@@ -23,6 +23,68 @@
 // @connect      *
 // @run-at       document-end
 // ==/UserScript==
+
+/*
+ * 版本变更记录
+ * ------------------------------------------------------------------
+ * v1.14.0  合并 PR #1 的任务范围 / 全屏翻页 / 面板精简之后，重新加回两项能力：
+ *          ① 答题选「AI 直连」但 API 密钥留空时，自动降级到免费 Pollinations
+ *             （text.pollinations.ai/openai，openai-fast，无 Authorization）；
+ *          ② 陌生站点先抽取结构指纹调用模型生成适配配置（空间地址 / 下一节文案 /
+ *             模块白名单 / Q_SELECTORS），按域名缓存，面板可手动重新识别。
+ *          内置站点（超星 / 智慧华科大）不触发自适应，行为不变。
+ * v1.13.1  任务范围允许三项全部不勾：此时脚本完全停止（不播放、不翻页、不答题、
+ *         不自动切节），面板日志会说明原因，重新勾上任意一项即恢复。取消
+ *         「不能把最后一项也关掉」的限制（面板与菜单命令两处）。
+ * v1.13.0  原「仅播放视频」开关改成「任务范围」：播放视频 / 文档阅读 / AI 答题三项
+ *         任意勾选，只做勾选的任务。三个模块开关本身就是范围（取消勾选 = 这一轮
+ *         不做），旧 videoOnly 会自动迁移成"只勾视频"。自动下一节改为按范围推进：
+ *         本节范围内任务点都做完就切下一节，范围外的不切、不等、原样留着；
+ *         含未做测验的小节不会再卡死。文档 / 答题 frame 用 postMessage 向顶层报
+ *         进度（跨域也能到；外壳 frame 不报，避免认错层），同源时再叠加 document
+ *         时间戳标记，最后退回超星的 ans-job-finished 容器标记。
+ *         面板新增「任务范围」，移除分散在各段的 自动播放 / 自动翻页 / 启用 主开关。
+ * v1.12.0  文档自动翻页改为「先进入全屏 → 翻到底 → 退出全屏」：阅读器在窗口
+ *         模式下翻页有时不记进度，全屏后翻到底再退出，任务点才能被完整统计。
+ *         优先点阅读器自带的「全屏」按钮（CSS 全屏，不需要用户手势）；没有
+ *         按钮时用浏览器 Fullscreen API，被拒绝只记一行日志、按窗口模式照常
+ *         翻页，不会卡住。只退出脚本自己进入的全屏，用户手动全屏不受影响。
+ *         面板「文档 / PPT」新增「全屏翻页」开关。
+ * v1.11.0  精简主面板：长段功能说明全部收进最下面新增的「帮助 / 功能说明」按钮，
+ *         默认折叠，主面板只留开关与输入框。
+ * v1.10.9  文档平滑滚动改为连续匀速、中途不停：常驻 rAF 循环按「滚动速度」一直下滚，
+ *         翻页间隔只当看门狗（查完成标记 / 到底 / 循环断了重启），不再走一段停两秒。
+ * v1.10.8  文档自动翻页改为平滑滚动：按「滚动速度」(px/秒，默认 600) 逐帧滑过去，
+ *         不再瞬移；面板「文档 / PPT」新增平滑开关与速度滑杆，改完即生效
+ *         （后台标签页 rAF 被暂停时自动改为直接跳，进度不停）。
+ * v1.10.7  补齐文档阅读器路径：智慧华科大实际用的是 /pan-smartcourse/screen/v2/file_…
+ *         （v1.10.6 只认 /mooc-ans/screen/file，真机仍被判成 unknown）；
+ *         现在 /screen/〔vN/〕file 与 /pan-smartcourse/screen/ 都认。
+ * v1.10.6  修复文档自动翻页：正文在 modules/pdf 外壳里面的 screen 阅读器 frame，
+ *         旧规则不认这条路径，DocModule 从未在那里启动；现在纳入文档角色，并改成
+ *         "先找真正的滚动容器再按像素推"（窗口或内部 overflow 容器）。
+ *         文档 frame 启动时会打一行 [文档诊断]。
+ * v1.10.5  解析页判据加入「我的答案：」：有些模板交卷后只标"我的答案"、不显示
+ *         "正确答案"，旧判据漏掉后仍会重新作答。
+ * v1.10.4  修复交卷后又触发答题、然后报「找不到对应选项」：提交后的解析页/成绩页
+ *         仍保留题目 DOM，旧逻辑把「正确答案：/答案解析：」当成新卷子重答一遍；
+ *         现在会识别解析页并停止作答。提交记录也加了「作业家族」兜底
+ *         （交卷后 URL 丢掉 workAnswerId 时仍能命中）。
+ * v1.10.3  修复简答/论述题填不进去：编辑区在独立的富文本编辑器 iframe 里
+ *         （iframe#ueditor_0），底座 textarea 的 id 可能是 answer663140 这种写法
+ *         （不是 answerEditorNNNN），旧逻辑把答案写进 display:none 的底座；
+ *         现在认 id、走 UE.getEditor().setContent()+sync()，拿不到实例就直接写
+ *         iframe 的 body 并派发 input/keyup/change，写不进去不再谎报成功。
+ *         「结构诊断」会扫同源 frame 树，并把填空元素真身打出来。
+ * v1.10.1  修复「5 并发比逐题还慢」：去掉并发派发前那个 150ms 的 sleep 闸门
+ *         （后台标签页会把短定时器钳到 1 秒以上，逐题没有它所以反而不受影响），
+ *         现在取到号立即发请求。
+ * v1.10.0  新增「并发作答」模式：仍然每题一个请求，但同时在飞最多 N 路（默认 5，面板可调）。
+ * v1.9.1   修复：「仅播放视频」在顶层看不到播放器时会等够超时就误跳下一节 ——
+ *         改由视频 frame 心跳兜底，没播完绝不跳。
+ * v1.9.0   新增「仅播放视频」模式：自动停用 AI 做题，视频播完直接下一节。
+ * v1.8.0   适配智慧华科大（smartcourse.hust.edu.cn）等学校白标站。
+ */
 
 /*
  * 设计说明（为什么这么写）
@@ -77,13 +139,15 @@
  *    超星不给它画勾，只认勾就会永远卡在那一节反复点「下一节」。
  *    三条缺一不可的理由见 NextModule.courseAllDone()。
  *
- *    【v1.9.0 的例外 ——「仅播放视频」模式】勾上 videoOnly（配合「自动下一节」）时，
- *    自动下一节**不再等**目录完成标记：本节的视频任务点全部**播到末尾**就直接切下一节
- *    （没做的测验/文档任务点原样留着），本节没有视频任务点就整节跳过；同时自动停用
- *    答题（AI 做题）和文档/PPT 自动翻页。为什么可以破例：这一模式的语义就是
- *    "这轮只刷视频"，而含测验的小节**永远不会**画出章节完成标记 —— 只认标记就永远
- *    卡在那一节。判定收在 NextModule.videoOnlyStep()，依据是"视频真的播到末尾"
- *    （atMediaEnd），同样**不是**"页面上有下一节按钮"，防抢跑的原则没变。
+ *    【v1.9.0 / v1.13.0 的例外 —— 任务范围】「任务范围」里没有把三项全勾上时
+ *    （配合「自动下一节」），自动下一节**不再等**目录完成标记：本节**范围内**的
+ *    任务点全部做完就直接切下一节，范围外的不切过去、不等它、原样留着；
+ *    本节没有范围内的任务点就整节跳过。为什么可以破例：含未做测验的小节**永远不会**
+ *    画出章节完成标记 —— 只认标记就永远卡在那一节。判定收在 NextModule.scopeStep()
+ *    （只勾视频时仍走更成熟的 videoOnlyStep()），依据是"视频真的播到末尾 / 文档真的
+ *    翻到底 / 答题自己报告已完成"，同样**不是**"页面上有下一节按钮"，防抢跑的原则没变。
+ *    v1.13.1：三项全不勾是合法配置 —— 代表**完全停止**，scopeStep() 只记录不推进，
+ *    不会把"空范围"当成"本节没有任务"而跳节。
  *
  *    【v1.9.1 的补丁 ——「看不见」不等于「没有」】上面那套判据里还剩一组**超时兜底**：
  *    顶层认不出视频标签（≈12s）、读不到标签也找不到视频（≈30s）、在视频标签下却
@@ -225,15 +289,27 @@
         spaceUrl: 'https://smartcourse.hust.edu.cn/',
       };
     }
+    if (/(^|\.)chaoxing\.(com|com\.cn|cn)$/i.test(HOST)) {
+      return {
+        id: 'chaoxing',
+        name: '超星学习通',
+        known: true,
+        spaceUrl: 'https://i.mooc.chaoxing.com/space/index',
+      };
+    }
+    /*
+     * v1.14.0：真正陌生的域名。known=false 才会触发站点自适应；
+     * 这里给一个可用的默认空间地址，模型回来之前也不会因为空值崩掉。
+     */
     return {
-      id: 'chaoxing',
-      name: '超星学习通',
-      known: true,
-      spaceUrl: 'https://i.mooc.chaoxing.com/space/index',
+      id: 'custom',
+      name: HOST || '未知站点',
+      known: false,
+      spaceUrl: HOST ? ('https://' + HOST + '/') : '',
     };
   })();
   /*
-   * v1.11.0：未知站点的适配位。
+   * v1.14.0：未知站点的适配位。
    * 内置站点只留 known:true；其它域名由 SITE_ADAPTER 调模型生成并填进来。
    * 默认值与脚本既有判据完全一致，模型没回来时行为不变。
    */
@@ -255,7 +331,20 @@
   const SPACE_URL_DEFAULT = SITE.spaceUrl;
 
   const DEFAULT_CONFIG = {
-    // ---- 视频 ----
+    /*
+     * ---- 任务范围（v1.13.0）----
+     *
+     * videoEnabled / docEnabled / answerEnabled 这三个开关**本身就是任务范围**：
+     * 勾上 = 这一轮做这类任务，取消 = 不做（对应模块不启动、自动下一节也不等它）。
+     * 面板把它们集中放在最上面的「任务范围」里，比原来「仅播放视频」一个总开关
+     * 灵活：可以只刷视频、只读文档、只答题，也可以任意组合。
+     *
+     * 注意 answerEnabled 默认是 false —— 也就是默认范围是"视频 + 文档"。
+     * 需要 AI 做题时要自己勾上「答题」。
+     *
+     * v1.13.1：允许三项全部取消 —— 空范围 = 完全停止（不播放、不翻页、
+     * 不答题、也不自动切节），不再强制保留一项。
+     */
     videoEnabled: true,
     videoMute: true,           // 静音（浏览器允许静音自动播放）
     videoSpeed: 1,             // 倍速，1 / 1.25 / 1.5 / 2。超过 2 有被判异常的风险
@@ -274,21 +363,17 @@
     videoJumpToEnd: true,
     /* 判定"已有播放进度"的最小秒数。低于这个值当作从头开始，不跳 */
     videoJumpMinProgress: 5,
-    autoNext: true,            // 本节确认完成后自动切下一节
+    autoNext: true,            // 本节范围内任务做完后自动切下一节
     /*
-     * 「仅播放视频」模式（v1.9.0）：这轮只刷视频，别的什么都不碰。
+     * v1.13.0：旧版的「仅播放视频」开关已删除，改成「任务范围」。
      *
-     * 开着时**自动**停用答题（AI 做题）和文档/PPT 自动翻页 —— 不用去把
-     * 「答题 → 启用」手动关掉（面板里那两个开关也会跟着灰掉，但原值保留，
-     * 关掉本模式后自动恢复）。
+     * 旧字段 videoOnly 只在 loadConfig() 里读一次做迁移：
+     *   videoOnly=true  → 范围收敛成"只勾视频"（文档 / 答题取消勾选）；
+     *   迁移完立刻删掉这个键，之后配置里只有三个 Enabled 开关。
      *
-     * 配合「自动下一节」时，切换依据也跟着换：不再等目录里的完成标记
-     * （含测验的小节永远不会画出它，等它就永远卡住），而是**本节的视频任务点
-     * 全部播到末尾就直接切下一节**，没做完的测验/文档任务点留着不动；
-     * 本节压根没有视频任务点时直接跳过本节。判定见 NextModule.videoOnlyStep()，
-     * 文件头注释第 4 条末尾有这段"破例"的理由。
+     * 为什么不再保留一个"自动停用但原值保留"的总开关：新版范围就是三个开关本身，
+     * 取消勾选就是要真的不做；再存一份"原值"只会让面板和实际行为对不上。
      */
-    videoOnly: false,
     nextDelay: 4000,           // 确认完成后，再等多少毫秒切下一节
     /*
      * 整门课的任务点全部做完之后，跳转到**个人空间**。
@@ -361,6 +446,16 @@
      */
     docSmooth: true,
     docScrollSpeed: 600,       // 连续滚动速度，像素/秒（100~4000）
+    /*
+     * v1.12.0：全屏翻页。
+     *
+     * 实测阅读器在窗口模式下翻页有时不更新进度，任务点（翻页数）统计不到；
+     * 进入全屏后翻到底、再退出，进度才会被完整记上。所以自动翻页的流程改成：
+     *   进入全屏 → 连续翻到底 → 退出全屏 → 等完成标记。
+     * 全屏失败（浏览器要求用户手势）不影响翻页本身，只是退回窗口模式。
+     * 不想被全屏打断可在这里关掉（面板「全屏翻页」）。
+     */
+    docFullscreen: true,
 
     // ---- 答题 ----
     /*
@@ -428,7 +523,7 @@
      */
     dryRun: false,
     /*
-     * v1.11.0：站点自适应。
+     * v1.14.0：站点自适应。
      * 内置站点（超星 / 智慧华科大）不需要它；换了陌生域名时，脚本先调用模型
      * 读取页面结构指纹并生成一份选择器配置（空间地址 / 下一节文案 / 题目选择器等），
      * 缓存到 GM 存储后复用。关掉它就退回"只认内置站点"的老行为。
@@ -470,7 +565,7 @@
 
   const STORE_KEY = 'cx_auto_config';
   const LOG_KEY = 'cx_auto_logbuf';
-  /* v1.11.0：每个域名一份模型生成的站点适配配置（跟全局配置分开，避免互相污染） */
+  /* v1.14.0：每个域名一份模型生成的站点适配配置（跟全局配置分开，避免互相污染） */
   const SITE_PROFILE_KEY = 'cx_auto_site_profile_v1';
   /*
    * 版本号在代码里的唯一来源。
@@ -479,7 +574,7 @@
    * 升到 1.4.3 时就漏改了，用户拿到的日志会标错版本，排查时被误导。
    * bench/version-test.js 会强制校验这两处相等。
    */
-  const SCRIPT_VERSION = '1.11.0';
+  const SCRIPT_VERSION = '1.14.0';
   /*
    * v1.3.0 答题配置里的占位地址。
    * 它跟 v1.4.0 的默认值不同，所以在做"用户是否改过地址"的判断时必须显式排除，
@@ -561,7 +656,8 @@
    * ★ v1.9.1：「视频 frame → 顶层」的心跳（postMessage，**不走 GM 存储**）。
    *
    * 【它修的是什么 bug】
-   * 「仅播放视频」模式下，跳不跳由顶层的 videoOnlyStep() 决定，而它有一组
+   * 范围里勾了视频（只勾视频时走 videoOnlyStep，其余组合走 scopeStep）时，
+   * 跳不跳由顶层决定，而它有一组
    * **超时兜底**：顶层"看不到播放器 / 认不出视频标签"时，等够一段时间就认定
    * 「本节没有视频」直接跳过（VO_EMPTY_STRIKES≈12s、VO_EMPTY_STRIKES_BLIND≈30s、
    * VO_NO_MEDIA_GRACE_MS=45s）。问题是——**"顶层看不见"不等于"没有视频在播"**：
@@ -586,6 +682,38 @@
    */
   const MSG_VIDEO_STATE = 'cx_auto_video_state';
   const VIDEO_STATE_TTL = 75000;
+
+  /*
+   * v1.13.0：文档 / 答题 frame → 顶层的「这一份做到哪了」心跳（postMessage）。
+   *
+   * 【为什么不能只靠 DOM 标记】
+   * 顶层读文档阅读器的 DOM 经常是**跨域**的：智慧华科大这套里父级设了
+   * document.domain=hust.edu.cn，screen 阅读器那一层没设，顶层一个属性都读不到
+   * （见 DocModule.screenDiagOnce 的说明）。所以 markScopeDone() 写在 document 上
+   * 的标记只能当"同源时的快路径"，真正的判据必须走 postMessage。
+   *
+   * 【为什么带 firstSeen / source】
+   * 切任务点后，旧 frame 可能还挂在那里继续发心跳。顶层用一个"激活时已知的
+   * source 集合"把它们排除，只认**激活之后才第一次说话**的那个 frame。
+   * 15 秒还挑不出来才退回"任意 source 的最新状态"，避免有些页面复用 frame 时
+   * 永远挑不出来。
+   */
+  const MSG_SCOPE_STATE = 'cx_auto_scope_state';
+
+  /** 文档 / 答题 frame 调：把当前进度报给顶层（跨域也能到） */
+  function postScopeState(kind, phase) {
+    try {
+      if (!window.top || window.top === window) return;
+      window.top.postMessage({
+        __cx: MSG_SCOPE_STATE,
+        kind: kind,
+        phase: phase || '',
+        at: Date.now(),
+        // 只用于日志排查，不参与判定（URL 本身不是秘密，顶层也早知道）
+        href: String(location.href || '').slice(0, 200),
+      }, '*');
+    } catch (e) { /* 忽略：心跳失败不影响模块本身 */ }
+  }
 
   /*
    * 能唯一定位"一个任务点"的 URL 参数。
@@ -738,6 +866,35 @@
         let fs = [];
         try { fs = Array.from(d.querySelectorAll('iframe, frame')); } catch (e) { fs = []; }
         for (const f of fs) {
+          let cd = null;
+          try { cd = f.contentWindow && f.contentWindow.document; } catch (e) { cd = null; }
+          if (cd) walk(cd, depth + 1);
+        }
+      };
+      walk(document, 0);
+      return out;
+    },
+
+    /**
+     * 自己 + 所有**看得见**的同源子文档（v1.13.0）。
+     *
+     * 和 docs() 的区别：跳过宽或高接近 0 的 iframe。超星切换任务点时会把其它
+     * 标签的内容 display:none 掉，那些 frame 里的文档还活着、旧标记也还在；
+     * 范围推进要判断"当前这一份做完没有"，把隐藏标签的标记算进来就会误判。
+     */
+    visibleDocs(maxDepth) {
+      const out = [];
+      const limit = maxDepth == null ? 6 : maxDepth;
+      const walk = (d, depth) => {
+        if (!d || depth > limit) return;
+        out.push(d);
+        let fs = [];
+        try { fs = Array.from(d.querySelectorAll('iframe, frame')); } catch (e) { fs = []; }
+        for (const f of fs) {
+          let r = null;
+          try { r = f.getBoundingClientRect(); } catch (e) { r = null; }
+          // 量不到尺寸（少见）按可见处理：宁可多算一层，也不要漏掉真正在跑的那层
+          if (r && (r.width < 2 || r.height < 2)) continue;
           let cd = null;
           try { cd = f.contentWindow && f.contentWindow.document; } catch (e) { cd = null; }
           if (cd) walk(cd, depth + 1);
@@ -1315,11 +1472,33 @@
      */
     delete cfg.domNextFallback;
 
+    /*
+     * v1.13.0：「仅播放视频」→「任务范围」。
+     *
+     * 旧版的 videoOnly 是"临时停用答题/文档、原值另外保留"的总开关；
+     * 新版范围就是三个 Enabled 开关本身，没有第二份"原值"。所以老配置这样翻译：
+     *   videoOnly=true → 只留视频（文档 / 答题取消勾选）。
+     * 迁移完立即删掉旧键，避免以后又被当成有效配置读回来。
+     *
+     * 注意这段**每次都跑**（直到第一次 saveConfig 把旧键写没为止）：
+     * 迁移结果幂等，重复执行没有副作用。
+     */
+    if (saved.videoOnly === true) {
+      cfg.videoEnabled = true;
+      cfg.docEnabled = false;
+      cfg.answerEnabled = false;
+    }
+    delete cfg.videoOnly;
+
     return cfg;
   }
 
   function saveConfig(patch) {
     CONFIG = Object.assign({}, CONFIG, patch);
+    // v1.13.0：旧版的「仅播放视频」键不再写入（迁移已在 loadConfig 做完）。
+    // 这里兜一道是因为"恢复默认配置"用 Object.assign 合并，DEFAULT_CONFIG 里
+    // 已经没有这个键 —— 不清掉的话它会一直留在存储里，下次加载又被迁移一次。
+    delete CONFIG.videoOnly;
     try { GM_setValue(STORE_KEY, CONFIG); } catch (e) { warn('配置保存失败', e); }
     return CONFIG;
   }
@@ -1327,25 +1506,80 @@
   let onConfigChanged = null;
 
   /* ------------------------------------------------------------
-   * 模式判定（v1.9.0）：「仅播放视频」
+   * 任务范围判定（v1.13.0，前身是 v1.9.0 的「仅播放视频」）
    *
-   * 三个小函数收口所有"这个功能现在到底跑不跑"的判断。
+   * 三个 Enabled 开关就是范围本身：
+   *   videoEnabled   → 播放视频
+   *   docEnabled     → 文档 / PPT 自动翻页
+   *   answerEnabled  → 答题（AI 做题）
    *
-   * 为什么写成函数、而不是各处直接读 CONFIG：仅播放视频模式要把答题和文档
-   * **自动**停用，而"停不停"散在 6+ 个调用点（模块 start / 观察循环 / 重启 /
-   * 逐题作答中途 / 面板 / 诊断），漏一个就是"说好不答题却答了"。
-   * 统一走 answerActive() / docActive() 就漏不掉；`CONFIG.answerEnabled` 从此
-   * 只表示用户的开关原值（面板要显示它，关掉仅播放视频后还要恢复它）。
+   * 为什么还要包一层函数而不是各处直接读 CONFIG：这个判断散在 10+ 个调用点
+   * （模块 start / 观察循环 / 重启 / 逐题作答中途 / 面板 / 诊断 / 自动下一节），
+   * 漏一个就是"没勾的任务也被做了"。统一从这里取，漏不掉。
+   *
+   * 选项顺序固定为 视频 → 文档 → 答题，日志/诊断里看着永远一致。
    * ------------------------------------------------------------ */
 
-  /** 「仅播放视频」模式是否开启 */
-  function videoOnlyMode() { return !!CONFIG.videoOnly; }
+  const SCOPE_KINDS = ['video', 'doc', 'answer'];
+  const SCOPE_LABEL = { video: '视频', doc: '文档', answer: '答题' };
 
-  /** 答题（AI 做题）是否**实际生效**：仅播放视频模式下自动停用 */
-  function answerActive() { return !!CONFIG.answerEnabled && !videoOnlyMode(); }
+  /** 当前勾选的任务类型（数组，最多三项）。空数组 = 什么都没勾 */
+  function taskScopeList() {
+    return SCOPE_KINDS.filter((k) => !!CONFIG[k + 'Enabled']);
+  }
 
-  /** 文档/PPT 自动翻页是否**实际生效**：仅播放视频模式下自动停用 */
-  function docActive() { return !!CONFIG.docEnabled && !videoOnlyMode(); }
+  /** 某一类任务是否在范围内 */
+  function scopeOn(kind) { return !!CONFIG[kind + 'Enabled']; }
+
+  /** 范围的人话摘要：`视频+文档` / `（未选择：全部不做）` */
+  function scopeText() {
+    const s = taskScopeList();
+    return s.length ? s.map((k) => SCOPE_LABEL[k]).join('+') : '（未选择：全部不做）';
+  }
+
+  /** 范围是不是"全做"（三项都勾）。只有全做才走原来那套完成标记判据 */
+  function scopeIsAll() { return taskScopeList().length === SCOPE_KINDS.length; }
+
+  /** 是不是只勾了视频 —— 保留 v1.9.0 那套更成熟的逐标签推进（videoOnlyStep） */
+  function videoOnlyMode() {
+    const s = taskScopeList();
+    return s.length === 1 && s[0] === 'video';
+  }
+
+  /** 答题（AI 做题）是否**实际生效** */
+  function answerActive() { return scopeOn('answer'); }
+
+  /** 文档/PPT 自动翻页是否**实际生效** */
+  function docActive() { return scopeOn('doc'); }
+
+  /** 视频自动化是否**实际生效** */
+  function videoActive() { return scopeOn('video'); }
+
+  /**
+   * v1.13.0：在自己文档上打一个"这类任务做到哪了"的时间戳标记。
+   *
+   * 谁需要它：**顶层**。范围不是三项全勾时，NextModule.scopeStep() 要判断
+   * "本节范围内的事做完了没有"。文档 / 答题模块都在自己的 frame 里，同源时
+   * 顶层直接读这个属性就够了；跨域读不到时退回超星画在任务点容器上的
+   * ans-job-finished（见 NextModule.scopeTaskBoxes）。
+   *
+   * 为什么要带时间戳：切换任务点 / 切换小节后，旧 frame 上可能还留着上一次的
+   * 标记。顶层只认"不早于本节开始时刻"的标记，残留的自动作废。
+   *
+   * 为什么写在 documentElement 而不是 GM 存储：GM 存储是**全浏览器共享**的，
+   * 同时开两个标签页刷课会互相带偏；属性天然只属于当前页面。
+   *
+   * @param {'doc'|'answer'} kind
+   * @param {'reading'|'bottom'|'done'} phase
+   */
+  function markScopeDone(kind, phase) {
+    try {
+      const de = document.documentElement;
+      if (!de) return;
+      de.setAttribute(`data-cx-${kind}-at`, String(Date.now()));
+      de.setAttribute(`data-cx-${kind}-state`, phase || 'done');
+    } catch (e) { /* 打不上就算了，顶层会退回容器判据 */ }
+  }
 
   /*
    * 注册配置变更监听。
@@ -1389,7 +1623,7 @@
    */
   function modulePathIs(path, names) {
     try {
-      // v1.11.0：自适应站点可以换模块名（lecture/quiz/...），内置站点行为不变
+      // v1.14.0：自适应站点可以换模块名（lecture/quiz/...），内置站点行为不变
       const useNames = SITE.moduleNames || names;
       return new RegExp(`/(?:ananas/)?modules/(?:${useNames})/`, 'i').test(path);
     } catch (e) { return false; }
@@ -1559,6 +1793,7 @@
         break;
       case 'video':
         // 视频不重新绑定（会重复挂监听），只清熔断 + 重设参数
+        if (!videoActive()) break;
         if (VideoModule.video) VideoModule.applySettings();
         else VideoModule.start();
         break;
@@ -1664,7 +1899,7 @@
       role: CURRENT_ROLE,
       top: isTop,
       href: location.href,
-      // 答题相关（answer 报的是**实际生效**状态：仅播放视频模式下自动停用）
+      // 答题相关（answer 报的是**实际生效**状态：任务范围里没勾答题时为 false）
       answer: answerActive(),
       mode: CONFIG.apiMode === 'custom' ? 'custom' : 'ai',
       questions,
@@ -2032,7 +2267,7 @@
     stateUnloadBound: false, // pagehide 只挂一次
 
     start() {
-      if (!CONFIG.videoEnabled) return;
+      if (!videoActive()) return;
       this.bind();
     },
 
@@ -2069,7 +2304,7 @@
     /* ------------------------------------------------------------
      * ★ v1.9.1：向顶层报「我这边的视频播完没有」的心跳
      *
-     * 谁需要它：**顶层**。仅播放视频模式的跳转判断在顶层（videoOnlyStep），
+     * 谁需要它：**顶层**。视频任务在范围内的跳转判断在顶层（videoOnlyStep / scopeStep），
      * 而顶层常常进不去播放器所在的 iframe（跨域 / 套层），于是它那几条
      * "等够超时就当本节没有视频"的兜底会把**正在播**的视频整节跳过。
      * 本 frame 是唯一确定知道"我的视频播到哪了"的人，所以由它来发话。
@@ -2224,6 +2459,8 @@
     },
 
     play() {
+      // v1.13.1：视频不在任务范围（含三项全不勾）→ 绝不主动起播
+      if (!videoActive()) return;
       const v = this.video;
       if (!v || this.mediaEnded) return;
       if (!v.isConnected) return;      // 元素已脱离文档，操作它没有意义
@@ -2341,6 +2578,8 @@
     tryJumpToEnd() {
       // 幂等：判定过就不再动视频。谁调都一样，不依赖调用方自己守着。
       if (this.jumpTried) return true;
+      // v1.13.1：视频不在任务范围（含三项全不勾）→ 不做"跳到结尾"这种投机动作
+      if (!videoActive()) return true;
 
       const v = this.video;
       if (!v || !v.isConnected) return false;
@@ -2435,6 +2674,8 @@
        * play/pause 拉锯，每次 play 都要重新解码并创建闭包，CPU 打满、内存暴涨。
        */
       v.addEventListener('pause', () => {
+        // v1.13.1：视频不在任务范围（含三项全不勾）→ 用户/页面暂停就保持暂停
+        if (!videoActive()) return;
         if (this.mediaEnded || !CONFIG.keepPlaying) return;
         if (v.ended) return;
         /*
@@ -2504,6 +2745,12 @@
      * 任何一环没过就不跳转，并说明原因。
      */
     async onMediaEnd() {
+      /*
+       * v1.13.1：视频不在任务范围时不进完成确认 —— 更不能在「跳转前确认完成」
+       * 关掉时去点「下一节」，那会真的把页面切走。
+       * 不置 mediaEnded：重新勾上视频后，看门狗还能再触发一次正常流程。
+       */
+      if (!videoActive()) return;
       if (this.mediaEnded) return;
       this.mediaEnded = true;
       /*
@@ -2584,28 +2831,28 @@
       }
 
       /*
-       * ★ v1.9.0「仅播放视频」：到这儿就够了，本地完成确认整个跳过。
+       * ★ v1.9.0 / v1.13.0：答题不在任务范围时，本地完成确认整个跳过。
        *
-       * 下面第 4 步等的是"任务点被超星标记为完成"，而仅播放视频模式下这一节的
-       * 测验/文档任务点**根本不会去做** —— 那个标记大概率永远不来，于是白白等满
-       * completeWaitMs（默认 25 秒）× 最多 3 轮，还会走 fallbackFromJump 把
-       * 视频拖回去重播，看着像"脚本把视频弄停了"。
+       * 下面第 4 步等的是"任务点被超星标记为完成"，而这一节里没勾的任务点
+       * **根本不会去做** —— 那个标记大概率永远不来（尤其含测验的小节），于是
+       * 白白等满 completeWaitMs（默认 25 秒）× 最多 3 轮，还会走 fallbackFromJump
+       * 把视频拖回去重播，看着像"脚本把视频弄停了"。
        *
-       * 播完就是播完：切不切下一节由顶层的 videoOnlyStep() 决定（它的判据是
-       * "视频真的播到末尾"，见那里），本 frame 只负责说一句"我这边收工了"。
-       * 上面的第 2/3 步（seek 被退回、分段没播完）照常生效 —— 那两种情况下
-       * "播完了"本身就是假的。
+       * 播完就是播完：切不切下一节由顶层的 scopeStep() / videoOnlyStep() 决定
+       * （判据是"范围里的任务都做完了"，见那里），本 frame 只负责说一句
+       * "我这边收工了"。上面的第 2/3 步（seek 被退回、分段没播完）照常生效 ——
+       * 那两种情况下"播完了"本身就是假的。
        */
-      if (videoOnlyMode()) {
+      if (!scopeOn('answer')) {
         if (this.notified) return;
         this.notified = true;
         this.jumpFrom = 0;
         if (this.timer) Timers.clear(this.timer);
         if (!CONFIG.autoNext) {
-          log('仅播放视频：视频已播完（未开启自动下一节，请手动切换）');
+          log(`任务范围（${scopeText()}）：视频已播完（未开启自动下一节，请手动切换）`);
           return;
         }
-        log('仅播放视频：视频已播完 → 交给顶层直接切下一节（不等本节任务点打勾）');
+        log(`任务范围（${scopeText()}）：视频已播完 → 交给顶层按范围切下一节（不等本节任务点打勾）`);
         return;
       }
 
@@ -2650,6 +2897,11 @@
     startWatchdog() {
       if (this.timer) Timers.clear(this.timer);
       this.timer = Timers.every(() => {
+        /*
+         * v1.13.1：取消勾选「播放视频」（或三项全不勾）后，看门狗不能再把
+         * 暂停中的播放器拉起来 —— 否则面板关了、视频自己又接着播。
+         */
+        if (!videoActive()) { this.stuckCount = 0; return; }
         let v = this.video;
 
         // 播放器被重建：video 元素脱离文档 → 重新找一次并重新接管
@@ -3089,7 +3341,7 @@
   /* ==== AI 答题纯函数 END ==== */
 
   /*
-   * v1.11.0：无密钥自动降级到免费 Pollinations。
+   * v1.14.0：无密钥自动降级到免费 Pollinations。
    *
    * 老逻辑在 apiMode='ai' 但 apiKey 为空时，仍会拿默认 OpenAI 地址发一次必然失败的请求，
    * 然后只靠 fallbackAnswer 收场 —— 对第一次用的人就是"点了没反应"。
@@ -3191,7 +3443,7 @@
 
   /**
    * 题目容器合并成一个选择器，用于"这个文档里有没有题"的快速判断。
-   * v1.11.0 改成函数：自适应站点会在运行时替换 Q_SELECTORS.container，
+   * v1.14.0 改成函数：自适应站点会在运行时替换 Q_SELECTORS.container，
    * 常量快照会继续用旧的超星选择器。
    */
   function questionAny() { return Q_SELECTORS.container.join(','); }
@@ -3201,7 +3453,7 @@
 
   /*
    * ============================================================
-   * v1.11.0 · 站点自适应
+   * v1.14.0 · 站点自适应
    * ============================================================
    * 内置站点是超星 / 智慧华科大（SITE.known=true）。换到陌生域名时，
    * 不再要求用户手改十几个选择器：先抽取一份**只含结构、不含正文/凭据**的页面指纹，
@@ -3276,7 +3528,6 @@
         return src.slice(0, 120);
       }).filter(Boolean);
       return JSON.stringify({
-        title: String(document.title || '').slice(0, 60),
         path: String(location.pathname || '').slice(0, 160),
         iframes,
         buttons: sample('button, a.btn, [class*="btn"]'),
@@ -3359,10 +3610,8 @@
         if (cached && !SITE.known) apply(cached);
         return cached;
       }
-      if (SITE.known) {
-        if (cached && apply(cached)) return cached;
-        return null;
-      }
+      // 内置站点不参与自适应，避免旧缓存把超星/智慧华科大的规则改坏
+      if (SITE.known) return null;
       if (cached && !opts.force && apply(cached)) {
         log(`[站点自适应] 使用缓存配置：${SITE.name}（${HOST}）`);
         return cached;
@@ -7200,6 +7449,8 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
     done: false,
     doneWhy: '',
     catalogSkipped: false,   // 只是用来"状态变化时提示一次"，不参与判断
+    // v1.13.0：这一层有没有真正看到过题目（决定要不要向顶层报"答题完成"）
+    questionsSeen: false,
 
     /*
      * 本任务点的题目是否被超星的字体混淆保护（见 detectFontObfuscation）。
@@ -7589,20 +7840,42 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
 
     /** 确认完成：幂等，只记第一次的原因 */
     markDone(why) {
-      if (this.done) return;
+      if (this.done) {
+        // 顶层可能晚于本 frame 才开始看这一节 —— 每次被问到都把标记刷新一下，
+        // 免得"任务早就做完了"因为时间戳太旧被判成没做（见 markScopeDone）
+        this.reportAnswerDone();
+        return;
+      }
       this.done = true;
       this.doneWhy = why || '任务点已完成';
       log(`任务点已完成（${this.doneWhy}），停止作答 —— 不再请求接口，也不会提交`);
       // 清掉残留徽标：任务已经结束了，页面上还挂着"AI 作答中…"会让人以为脚本还在跑
       try { QProgress.clearAll(); } catch (e) { /* 忽略 */ }
+      // v1.13.0：告诉顶层"这个答题任务点做完了"（任务范围推进用）
+      this.reportAnswerDone();
+    },
+
+    /**
+     * v1.13.0：把"答题已完成"报给顶层。
+     *
+     * 只让**真正有题目的那一层**报：work 模块常见"外壳 frame + 内层题目 frame"，
+     * 外壳没有题目、也永远不会完成，它要是也报，顶层第一个锁定的就是它，
+     * 之后就永远等不到 done（见 NextModule.scopeSource）。
+     */
+    reportAnswerDone() {
+      let layer = !!this.questionsSeen;
+      if (!layer) {
+        try { layer = this.findContainers().length > 0; } catch (e) { layer = false; }
+      }
+      if (!layer) return;
+      markScopeDone('answer', 'done');
+      postScopeState('answer', 'done');
     },
 
     start() {
       if (!answerActive()) {
         // 这句要留：用户看到"无反应"时，最想确认的就是"到底有没有启动"
-        log(videoOnlyMode()
-          ? '「仅播放视频」已勾选 → 自动停用 AI 做题，本页不抓题、不作答、不提交'
-          : '答题功能未启用，跳过（面板 → 答题 → 启用）');
+        log('答题不在任务范围 → 本页不抓题、不作答、不提交（面板最上方「任务范围」里勾上「答题」才会做）');
         return;
       }
       log('答题模块启动，开始观察题目…');
@@ -7638,7 +7911,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
         if (!this.watching) return;
         try {
           if (!answerActive()) {
-            // 开关被关掉 / 「仅播放视频」停用：不干活，但保持循环活着，等它被重新打开
+            // 答题不在任务范围：不干活，但保持循环活着，等它被重新勾上
             this.wait = 8000;
             return;
           }
@@ -7664,6 +7937,9 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
 
           const n = this.findContainers().length;
           if (n > 0) {
+            this.questionsSeen = true;
+            // 让顶层尽早锁定"这一层才是真正有题目的答题 frame"（见 scopeSource）
+            postScopeState('answer', 'working');
             /*
              * 命中后先停一下再抓。
              * 超星是一道一道往 DOM 里塞的，看到第一道就立刻 collect() 会抓到
@@ -7710,6 +7986,9 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       this.done = false;
       this.doneWhy = '';
       this.catalogSkipped = false;
+      this.questionsSeen = false;
+      // v1.13.0：重新执行 / 换任务点时把"答题已完成"标记作废（见 markScopeDone）
+      markScopeDone('answer', 'idle');
       /*
        * 字体混淆的判定也重来一次。
        *
@@ -7992,9 +8271,9 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       for (let i = 0; i < total; i++) {
         const q = fresh[i];
 
-        // 中途被用户关掉开关（或勾上「仅播放视频」）就停手，别把剩下的题都问完
+        // 中途被取消勾选（不在任务范围）就停手，别把剩下的题都问完
         if (!answerActive()) {
-          log('答题已停用（开关关闭或「仅播放视频」），停止逐题作答');
+          log('答题已停用（不在任务范围），停止逐题作答');
           break;
         }
 
@@ -8097,7 +8376,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
         if (!answerActive()) {
           if (!stopLogged) {
             stopLogged = true;
-            log('答题已停用（开关关闭或「仅播放视频」），停止并发作答');
+            log('答题已停用（不在任务范围），停止并发作答');
           }
           return false;
         }
@@ -8367,7 +8646,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       });
 
       /*
-       * v1.11.0：空密钥已经在上面对齐到 Pollinations 免费源，不再走"必失败还等 3 分钟"的老路。
+       * v1.14.0：空密钥已经在上面对齐到 Pollinations 免费源，不再走"必失败还等 3 分钟"的老路。
        * 非空密钥仍按原逻辑重试；免费源给一次机会就够，失败直接走兜底。
        */
       const noKey = provider.free;
@@ -9577,10 +9856,33 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
     diagDone: false,
     // 平滑滚动的 rAF id（v1.10.8）；非空表示还有一段动画没走完
     anim: null,
+    /*
+     * v1.12.0 全屏翻页的状态。
+     *   fsAttempts —— 进入全屏的尝试次数（最多 3 次：给阅读器工具栏留出渲染时间）；
+     *   fsEntered  —— 当前是不是脚本把页面弄成全屏的，
+     *                 只有自己进的全屏才由自己退出，不干扰用户手动全屏；
+     *   fsMode     —— 'reader' = 点的阅读器自带全屏按钮（多为 CSS 全屏），
+     *                 'native' = 浏览器 Fullscreen API；
+     *   fsDone     —— 这一轮全屏流程已结束（翻到底退出了 / 放弃了），不再重复进入。
+     */
+    fsAttempts: 0,
+    fsEntered: false,
+    fsMode: '',
+    fsDone: false,
+    fsFailLogged: false,
+    // 进入全屏时点中的那个阅读器按钮：退出时优先复用它（全屏后工具栏可能被隐藏）
+    fsBtn: null,
+    // 到底后延迟退出全屏，避免把最后一次进度上报掐掉
+    fsExitPending: false,
+    // v1.13.0：本轮启动时间（判断"没有可滚内容"时给它一点加载宽限）
+    startedAt: 0,
 
     start() {
       if (!docActive()) {
-        if (videoOnlyMode()) log('「仅播放视频」已勾选 → 文档/PPT 自动翻页已停用');
+        // 记成 stopped：之后用户在面板里勾上「文档」时，onConfigChanged 靠它把模块拉起来
+        this.stopped = true;
+        if (this.timer) { Timers.clear(this.timer); this.timer = null; }
+        log('文档不在任务范围 → 本页不自动翻页（面板最上方「任务范围」里勾上「文档 / PPT 阅读」才会做）');
         return;
       }
 
@@ -9602,6 +9904,22 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       this.reachedBottom = false;
       this.scrollerEl = null;
       this.cancelAnim();
+      this.startedAt = Date.now();
+      // v1.13.0：新的一份文档，先把"已完成"标记改成 reading —— 否则上一次
+      // 留在同一个 document 上的 bottom 标记会被顶层当成"这一份也读完了"
+      markScopeDone('doc', 'reading');
+      // v1.12.0：新一轮文档，重新允许全屏。
+      // 如果本来就在脚本进入的全屏里（中途重启模块），保留所有权，
+      // 别把它当成"用户手动全屏"而永远退不出去。
+      if (!this.isFullscreen()) {
+        this.fsAttempts = 0;
+        this.fsEntered = false;
+        this.fsMode = '';
+        this.fsFailLogged = false;
+        this.fsBtn = null;
+      }
+      this.fsDone = false;
+      this.fsExitPending = false;
       // 诊断推迟 2.5 秒：阅读器正文是异步渲染的，立刻读会得到"未找到滚动容器"
       Timers.after(() => this.screenDiagOnce(), 2500);
       this.tick();
@@ -9617,6 +9935,8 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       this.stopped = true;
       if (this.timer) Timers.clear(this.timer);
       this.cancelAnim();
+      // 切换小节 / 紧急停止时别把用户的屏幕留在全屏里
+      this.exitFullscreen('已停止文档翻页，退出全屏');
     },
 
     /** 停掉还在跑的平滑滚动动画（切换小节 / 紧急停止 / 到底时都要调） */
@@ -9627,15 +9947,95 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       }
     },
 
+    /**
+     * v1.13.0：本 frame 是不是**正文层**（真正有文档内容的那一层）。
+     *
+     * 文档阅读器常见三层：modules/pdf 外壳 → iframe#panView → screen 阅读器。
+     * 只有正文层能判断"读完了没有"；外壳 frame 也在跑 DocModule（role=doc），
+     * 但它没有可滚内容，绝不能让它给顶层报"到底了"。
+     */
+    isDocContentLayer() {
+      let path = '';
+      try { path = location.pathname; } catch (e) { path = ''; }
+      if (isScreenDocPath(path)) return true;
+      /*
+       * 已知的模块外壳（正文在下一层 iframe）一律不当作正文层：
+       * 它们即使暂时还没挂出 panView，也不能先给顶层报一句"在读" ——
+       * 顶层一旦锁定了外壳，后面真正的阅读器报"到底"它就不听了。
+       */
+      if (modulePathIs(path, 'read|pdf|doc|ppt|book|document')) return false;
+      return true;
+    },
+
+    /**
+     * v1.13.0：正文层但没有可滚容器 —— 当作"一屏就读完了"。
+     *
+     * 只在同时满足三条时才认，宁可不动也不抢跑：
+     *   · 自己是正文层或正文模块（外壳且有下层 screen iframe 的不算）；
+     *   · 启动已过 8 秒且文档加载完成（正文是异步渲染的，立刻判会误伤）；
+     *   · 确实没有往下钻的正文 iframe。
+     * 长文档不会走到这里（scroller() 会找到滚动容器）。
+     */
+    docLayerNoScroll() {
+      let path = '';
+      try { path = location.pathname; } catch (e) { return false; }
+      if (!isScreenDocPath(path) && !modulePathIs(path, 'read|pdf|doc|ppt|book|document')) return false;
+      // 有往下钻的 screen 正文 iframe → 自己只是外壳
+      try {
+        if (document.querySelector('iframe#panView, iframe[src*="/screen/"]')) return false;
+      } catch (e) { return false; }
+      try { if (document.readyState !== 'complete') return false; } catch (e) { /* 忽略 */ }
+      if (!this.startedAt || Date.now() - this.startedAt < 8000) return false;
+      return true;
+    },
+
     tick() {
-      // 翻到最后一页且页面出现完成标记时，才算这个任务点结束
-      if (CONFIG.requireComplete && Completeness.markFound()) {
+      // v1.13.0：每拍先报一句"还在读"（只让正文层报，外壳报了会被顶层认错）
+      if (this.isDocContentLayer()) postScopeState('doc', 'reading');
+      /*
+       * v1.13.0：任务范围里没勾「答题」时，本节可能永远等不到整章完成标记
+       * （测验任务点根本不会去做）。文档翻到底就算这一份做完，不能死等 ——
+       * 否则范围推进永远走不了「文档」这一格。
+       */
+      const markFound = CONFIG.requireComplete && Completeness.markFound();
+      const scopedDone = this.reachedBottom && !scopeOn('answer');
+      if (markFound || scopedDone) {
+        // 顶层（NextModule.scopeStep）靠这个标记判断"本节文档做完了"
+        markScopeDone('doc', 'done');
+        postScopeState('doc', 'done');
         if (!this.done) {
           this.done = true;
           this.cancelAnim();          // 已完成就别继续往下滑了
+          this.exitFullscreen('文档任务点已完成，退出全屏');
           log('文档任务点已完成 ✓');
         }
         return;
+      }
+
+      /*
+       * v1.12.0：先进入全屏再翻页。
+       *
+       * 阅读器只有在全屏下翻页才会把进度记进任务点，所以先把页面切到全屏，
+       * 布局稳定（600ms）后再继续。最多试 3 次：第一次往往赶在阅读器工具栏
+       * 渲染之前，等下一拍它的「全屏」按钮出来了就能点中。三次都进不去
+       * （浏览器要求用户手势 / iframe 没给 allowfullscreen）就按窗口模式继续。
+       */
+      if (CONFIG.docFullscreen !== false && !this.fsEntered && !this.fsDone &&
+          !this.reachedBottom && !document.hidden) {
+        if (this.isFullscreen()) {
+          // 用户自己开的全屏：不重复请求，也不替他退出，直接在全屏里翻
+          this.fsDone = true;
+        } else if (this.fsAttempts < 3) {
+          this.fsAttempts++;
+          if (this.enterFullscreen()) return;
+          if (this.fsAttempts >= 3) {
+            this.fsDone = true;
+            if (!this.fsFailLogged) {
+              this.fsFailLogged = true;
+              log('全屏不可用（浏览器要求用户手势 / iframe 未授权），按窗口模式继续翻页');
+            }
+          }
+        }
       }
 
       // 常见的"下一页"控件
@@ -9661,16 +10061,45 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
        * 所以统一交给 scroller() 选出真正的滚动容器，再按像素往下推。
        */
       const target = this.scroller();
-      if (!target) return;
+      if (!target) {
+        /*
+         * v1.13.0：正文层确实没有可滚内容 → 这一份就是一屏，直接按"读完"处理。
+         * 外壳 frame（正文在下一层 iframe）由 docLayerNoScroll() 挡掉，不会误报。
+         */
+        if (this.docLayerNoScroll()) {
+          this.reachedBottom = true;
+          markScopeDone('doc', 'bottom');
+          postScopeState('doc', 'bottom');
+        }
+        return;
+      }
 
       const clientH = target.clientHeight || window.innerHeight || 0;
       const atBottom = target.scrollTop + clientH >= target.scrollHeight - 30;
       if (atBottom) {
         // 到底了只记一次；之后继续等完成标记，或由顶层切下一节
         this.cancelAnim();
+        // v1.13.0：每次到底都刷新标记时间 —— 顶层可能晚于这里才开始判断
+        markScopeDone('doc', 'bottom');
+        postScopeState('doc', 'bottom');
         if (!this.reachedBottom) {
           this.reachedBottom = true;
-          log(`文档已翻到最后一页（${target.scrollHeight}px），等待完成标记`);
+          log(`文档已翻到最后一页（${target.scrollHeight}px），` +
+              (!scopeOn('answer') ? '按任务范围口径视为完成' : '等待完成标记'));
+        }
+        /*
+         * v1.12.0：翻到底就退出全屏 —— 全屏只是为了保证进度被记上。
+         * 留 1.5 秒再退：阅读器的最后一页进度上报可能是防抖的，立刻退出
+         * 有可能把最后一次上报掐掉。退出后 tick 继续在窗口模式等完成标记
+         * （没等到也不会重复进全屏）。
+         */
+        if (this.fsEntered && !this.fsExitPending) {
+          this.fsExitPending = true;
+          Timers.after(() => {
+            this.fsExitPending = false;
+            if (this.stopped || this.done) return;
+            this.exitFullscreen('已翻到最后一页，退出全屏');
+          }, 1500);
         }
         return;
       }
@@ -9770,6 +10199,171 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
     },
 
     /**
+     * 当前是否处于全屏（兼容各浏览器前缀）。
+     */
+    isFullscreen() {
+      try {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement ||
+                  document.mozFullScreenElement || document.msFullscreenElement);
+      } catch (e) { return false; }
+    },
+
+    /**
+     * 找阅读器自带的「全屏」按钮。
+     *
+     * 只认按钮 / 带 title、aria-label 的控件，**不**用 `.fullscreen` 这种
+     * 宽泛 class —— 那常常是全屏容器本身，点它等于点正文。
+     * 优先走阅读器按钮：多数阅读器的全屏是 CSS 全屏（不经过 Fullscreen API），
+     * 脚本合成点击就能生效，不需要用户手势。
+     */
+    readerFullscreenBtn() {
+      const sel = [
+        'button[title*="全屏"]', 'a[title*="全屏"]', '[role="button"][title*="全屏"]',
+        'button[aria-label*="全屏"]', 'a[aria-label*="全屏"]',
+        '[role="button"][aria-label*="全屏"]',
+        'button[title*="fullscreen" i]', 'a[title*="fullscreen" i]',
+        'button[title*="full screen" i]', 'a[title*="full screen" i]',
+        '[role="button"][aria-label*="fullscreen" i]',
+        '[role="button"][aria-label*="full screen" i]',
+        'button[class*="fullscreen" i]', 'a[class*="fullscreen" i]',
+        'button[class*="full-screen" i]', 'a[class*="full-screen" i]',
+        '[role="button"][class*="fullscreen" i]',
+        'i[class*="fullscreen" i]', 'i[class*="full-screen" i]',
+        'span[class*="fullscreen" i]', 'span[class*="full-screen" i]',
+        '.vjs-fullscreen-control',
+      ].join(',');
+      let list;
+      try { list = document.querySelectorAll(sel); } catch (e) { return null; }
+      for (const n of list) {
+        try { if (isVisible(n)) return n; } catch (e) { /* 忽略 */ }
+      }
+      return null;
+    },
+
+    /**
+     * 全屏失败只记一次日志，避免 3 次重试刷屏。
+     */
+    fsFail(msg) {
+      if (this.fsFailLogged) return;
+      this.fsFailLogged = true;
+      log(msg);
+    },
+
+    /**
+     * 进入全屏（v1.12.0）。
+     *
+     * 返回 true 表示「已经发起 / 已经进入」，调用方这一拍就不要再滚了，
+     * 等布局切换完成（afterFullscreenChange 会安排下一拍）。
+     * 返回 false 表示进不去 —— 直接按窗口模式继续翻页，绝不卡住。
+     */
+    enterFullscreen() {
+      // 用户自己已经在全屏里：不抢、也不退他的全屏
+      if (this.isFullscreen()) return false;
+
+      const btn = this.readerFullscreenBtn();
+      if (btn) {
+        try {
+          this.clickOptionLike(btn);
+          this.fsEntered = true;
+          this.fsMode = 'reader';
+          this.fsBtn = btn;
+          log('文档：已点阅读器全屏按钮，进入全屏翻页');
+          this.afterFullscreenChange();
+          return true;
+        } catch (e) { /* 落到浏览器 API */ }
+      }
+
+      const el = document.documentElement || document.body;
+      const req = el && (el.requestFullscreen || el.webkitRequestFullscreen ||
+                         el.mozRequestFullScreen || el.msRequestFullscreen);
+      if (!req) {
+        this.fsFail('浏览器不支持全屏 API，文档按窗口模式继续翻页');
+        return false;
+      }
+      try {
+        const p = req.call(el, { navigationUI: 'hide' });
+        this.fsEntered = true;
+        this.fsMode = 'native';
+        log('文档：请求全屏翻页');
+        // 需要用户手势，被拒绝是常态：只记一行，退回窗口模式即可
+        if (p && p.catch) {
+          p.catch(() => {
+            this.fsFail('全屏被浏览器拒绝（需要用户手势），改为窗口模式继续翻页');
+            this.fsEntered = false;
+            this.fsMode = '';
+            if (this.fsAttempts >= 3) this.fsDone = true;
+          });
+        }
+        this.afterFullscreenChange();
+        return true;
+      } catch (e) {
+        this.fsFail('全屏失败：' + (e && e.message ? e.message : e) + '，改为窗口模式继续翻页');
+        return false;
+      }
+    },
+
+    /**
+     * 全屏切换后的善后（进入、退出都要调）。
+     *
+     * 视口 / 文档宽度都变了，**之前缓存的滚动容器可能已经不是**在滚的那个，
+     * 平滑循环里抓着的旧元素也可能滚不动了。所以清缓存、停循环，
+     * 留 600ms 给阅读器重排，再重新 tick 接管。
+     */
+    afterFullscreenChange() {
+      this.scrollerEl = null;
+      this.reachedBottom = false;
+      this.cancelAnim();
+      Timers.after(() => {
+        if (this.stopped || this.done) return;
+        this.tick();
+      }, 600);
+    },
+
+    /**
+     * 退出全屏（v1.12.0）。**只退脚本自己进的那种**：
+     *   · 用户手动开的全屏，fsEntered 是 false，这里直接返回；
+     *   · 阅读器的 CSS 全屏，再点一次同一个按钮切回来；
+     *   · 浏览器全屏，调 exitFullscreen。
+     */
+    exitFullscreen(reason) {
+      if (!this.fsEntered) return;
+      const mode = this.fsMode;
+      this.fsEntered = false;
+      this.fsMode = '';
+      this.fsDone = true;   // 退出来就不再自动进全屏，避免到底后反复闪屏
+      this.fsExitPending = false;
+      if (reason) log(reason);
+
+      if (mode === 'reader') {
+        // 全屏后工具栏常被藏起来，isVisible 会挑不到 —— 优先复用进入时那个按钮
+        const btn = (this.fsBtn && this.fsBtn.isConnected) ? this.fsBtn : this.readerFullscreenBtn();
+        if (btn) {
+          try { this.clickOptionLike(btn); } catch (e) { /* 忽略 */ }
+        }
+      }
+      this.fsBtn = null;
+      if (this.isFullscreen()) {
+        const ex = document.exitFullscreen || document.webkitExitFullscreen ||
+                   document.mozCancelFullScreen || document.msExitFullscreen;
+        if (ex) {
+          try {
+            const p = ex.call(document);
+            if (p && p.catch) p.catch(() => { /* 忽略 */ });
+          } catch (e) { /* 忽略 */ }
+        }
+      }
+
+      // 回到窗口态：重新选滚动容器，继续等完成标记
+      // （不重置 reachedBottom：否则下一拍又打一遍"已翻到最后一页"）
+      this.scrollerEl = null;
+      this.cancelAnim();
+      Timers.after(() => {
+        if (this.stopped || this.done) return;
+        this.tick();
+      }, 600);
+    },
+
+    /**
      * 找到**真正能滚**的容器；没有 → null。
      *
      * 顺序：
@@ -9860,7 +10454,9 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           `滚动目标 ${this.scrollerName(el)}` +
           (el ? `（scrollH ${el.scrollHeight} / clientH ${el.clientHeight}，当前 ${Math.round(el.scrollTop)}）` : '') +
           `，img ${document.querySelectorAll('img').length} 张，` +
-          `平滑 ${CONFIG.docSmooth ? '开' : '关'}（${Number(CONFIG.docScrollSpeed) || 600}px/秒）`);
+          `平滑 ${CONFIG.docSmooth ? '开' : '关'}（${Number(CONFIG.docScrollSpeed) || 600}px/秒），` +
+          `全屏翻页 ${CONFIG.docFullscreen !== false ? '开' : '关'}` +
+          `（当前 ${this.isFullscreen() ? '全屏' : '窗口'}${this.fsEntered ? '·脚本进入' : ''}）`);
       } catch (e) { /* 诊断失败不影响翻页 */ }
     },
 
@@ -9948,6 +10544,22 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           textarea.tall { min-height: 150px; }
           .sub { border-left: 2px solid #2f3542; padding-left: 8px; margin: 4px 0 8px; }
           .sub > .lbl { display: block; color: #6f7889; font-size: 10px; letter-spacing: .06em; margin-bottom: 6px; }
+          /*
+           * v1.11.0：功能说明收进最下面的「帮助」。
+           * 主面板只留开关和输入框，长段解释一律不显示；帮助区本身默认隐藏，
+           * 点「帮助」按钮才展开。每条说明用 <details> 包起来，默认也是收起状态。
+           */
+          .hItem { border-top: 1px dashed #2b2f38; padding: 7px 0 2px; }
+          .hItem:first-of-type { border-top: 0; padding-top: 2px; }
+          .hItem > summary {
+            cursor: pointer; color: #a7b0c0; font-size: 11.5px; line-height: 1.5;
+            list-style: none; outline: none; user-select: none;
+          }
+          .hItem > summary::-webkit-details-marker { display: none; }
+          .hItem > summary::before { content: '▸ '; color: #6ea8ff; }
+          .hItem[open] > summary::before { content: '▾ '; }
+          .hItem > summary:hover { color: #e6e8ee; }
+          .hItem > .tip { margin: 6px 0 2px; padding-left: 12px; }
         </style>
         <div class="wrap" id="wrap">
           <div class="hd" id="hd">
@@ -10009,12 +10621,17 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       const c = CONFIG;
       this.body.innerHTML = `
         <div class="sec">
+          <h4>任务范围 <span class="badge">只做勾选的</span></h4>
+          <div class="row"><span>播放视频</span><input type="checkbox" id="scopeVideo" ${c.videoEnabled ? 'checked' : ''}></div>
+          <div class="row"><span>文档 / PPT 阅读</span><input type="checkbox" id="scopeDoc" ${c.docEnabled ? 'checked' : ''}></div>
+          <div class="row"><span>答题（AI 做题）</span><input type="checkbox" id="scopeAnswer" ${c.answerEnabled ? 'checked' : ''}></div>
+        </div>
+
+        <div class="sec">
           <h4>视频</h4>
-          <div class="row"><span>自动播放</span><input type="checkbox" id="videoEnabled" ${c.videoEnabled ? 'checked' : ''}></div>
           <div class="row"><span>静音</span><input type="checkbox" id="videoMute" ${c.videoMute ? 'checked' : ''}></div>
           <div class="row"><span>防暂停</span><input type="checkbox" id="keepPlaying" ${c.keepPlaying ? 'checked' : ''}></div>
           <div class="row"><span>自动下一节</span><input type="checkbox" id="autoNext" ${c.autoNext ? 'checked' : ''}></div>
-          <div class="row"><span>仅播放视频</span><input type="checkbox" id="videoOnly" ${c.videoOnly ? 'checked' : ''}></div>
           <div class="row"><span>刷完回个人空间</span><input type="checkbox" id="gotoSpaceWhenDone" ${c.gotoSpaceWhenDone ? 'checked' : ''}></div>
           <div class="row"><span>空间地址</span><input type="text" id="spaceUrl" value="${esc(c.spaceUrl)}" placeholder="${SPACE_URL_DEFAULT}"></div>
           <div class="row"><span>站点自适应</span><input type="checkbox" id="autoAdapt" ${c.autoAdapt ? 'checked' : ''}></div>
@@ -10028,9 +10645,6 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           <div class="row"><span>有进度跳结尾</span><input type="checkbox" id="videoJumpToEnd" ${c.videoJumpToEnd ? 'checked' : ''}></div>
           <div class="row"><span>最小进度(秒)</span><input type="number" id="videoJumpMinProgress" value="${Number(c.videoJumpMinProgress) || 0}" min="0" step="1"></div>
           <div class="row"><span>侵入式反暂停</span><input type="checkbox" id="aggressiveAntiPause" ${c.aggressiveAntiPause ? 'checked' : ''}></div>
-          <p class="tip">「有进度跳结尾」：播放器已经带着上次的进度打开时，直接跳到末尾试一次，跳完仍走完整的完成确认。超星按累计播放时长算进度，<b>seek 不一定被接受</b>；不被接受会自动退回原位置继续播。「最小进度」是判定门槛，低于它当作从头播，不跳。</p>
-          <p class="tip">「侵入式反暂停」会篡改页面的 document.hidden，可能干扰超星自身的资源清理逻辑。<b>默认关闭</b>，只有防暂停压不住切屏暂停时才打开。</p>
-          <p class="tip"><b>仅播放视频</b>（v1.9.0）：这轮只刷视频 —— <b>自动停用答题（AI 做题）和文档/PPT 自动翻页</b>（下面对应开关会灰掉，原值保留）。与<b>自动下一节</b>同时开启时，本节的视频一播完就<b>直接切下一节</b>，不等本节的测验/文档任务点完成（没做的就留着）；<b>没有视频任务点的小节直接跳过</b>；视频在别的标签里会先切过去播完再走。含测验的小节永远不会画出章节完成标记，所以这一模式<b>不看</b>完成标记，只看「视频真的播到末尾」。都播完且走到最后一节时按<b>刷完回个人空间</b>收工。<br><b>v1.9.1</b>：顶层看不到播放器（跨域 / 套层）时，不再"等够超时就当本节没有视频"直接跳 —— 播放器所在的 frame 会心跳上报自己的进度，<b>没播完就绝不跳</b>；只有心跳断了（那一层没注入脚本、或 frame 已随小节销毁）才退回原来的超时兜底。点「诊断」里的「视频心跳」一行能看到它现在报什么。</p>
         </div>
 
         <div class="sec">
@@ -10042,25 +10656,20 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
             <span style="display:block;margin-bottom:4px">完成标记选择器（逗号分隔）</span>
             <textarea id="completeSelectors">${esc(c.completeSelectors)}</textarea>
           </div>
-          <p class="tip"><b>自动下一节</b>的唯一依据是<b>目录里当前章节的完成标记</b>：显示「已完成」就点下一节，没显示就一直等。上面这个选择器对不上，脚本就永远不跳 —— 点「诊断」能看到每个选择器命中了几个元素。<br>「跳转前确认完成」只作用于视频 / 文档自己的本地确认流程，<b>不再决定要不要跳转</b>。<br><b>刷完回个人空间</b>：整门课的任务点都做完时，整页跳到上面那个地址（默认按站点自动取：超星用「我的空间」，智慧华科大用门户首页，面板里可改）。判据是<b>目录里再也没有「N个待完成任务点」</b>＋<b>已经走到最后一节</b>＋连续两轮都成立，<b>不要求</b>最后一节自己有完成标记（目录末尾常常是没有任务点的收尾小节）。想刷完停在原地就把它关掉。<b>「仅播放视频」模式是这套判据的例外</b>：那一模式下不看完成标记，视频播完直接下一节（含测验的小节永远不会画出完成标记），详见视频区的说明。</p>
         </div>
 
         <div class="sec">
           <h4>文档 / PPT</h4>
-          <div class="row"><span>自动翻页</span><input type="checkbox" id="docEnabled" ${c.docEnabled ? 'checked' : ''}></div>
           <div class="row"><span>平滑滚动</span><input type="checkbox" id="docSmooth" ${c.docSmooth ? 'checked' : ''}></div>
           <div class="row"><span>滚动速度</span>
             <input type="range" id="docScrollSpeed" min="100" max="3000" step="50" value="${Math.max(100, Math.min(3000, Number(c.docScrollSpeed) || 600))}">
             <span class="rangeVal" id="docScrollSpeedVal">${Math.max(100, Math.min(3000, Number(c.docScrollSpeed) || 600))} px/s</span>
           </div>
-          <p class="tip"><b>平滑滚动</b>（v1.10.9）：开启后文档会以设定<b>速度</b>连续匀速往下滚，<b>中途不停顿</b>；以前是每 3 秒推一屏、滑完就停，看起来走走停停。<b>速度</b>是像素/秒，默认 600：约 1 秒滚过一屏。调慢看得更仔细，调快刷得更赶。<br>标签页切到后台时浏览器会暂停动画帧，此时脚本改为<b>直接跳</b>一段 —— 看不见就不必平滑，但进度照常前进。关掉「平滑滚动」即恢复整屏瞬移翻页。<br>「仅播放视频」开启时，这里的设置同样自动停用（原值保留）。</p>
-          <p class="tip" id="voNoteDoc" style="display:none"><b>「仅播放视频」已开启</b>：文档/PPT 自动翻页自动停用，这些开关暂时不可用（原值保留，关掉「仅播放视频」自动恢复）。</p>
+          <div class="row"><span>全屏翻页</span><input type="checkbox" id="docFullscreen" ${c.docFullscreen !== false ? 'checked' : ''}></div>
         </div>
 
         <div class="sec">
           <h4>答题 <span class="badge" id="modeBadge">${resolveAIProvider().label}</span></h4>
-          <div class="row"><span>启用</span><input type="checkbox" id="answerEnabled" ${c.answerEnabled ? 'checked' : ''}></div>
-          <p class="tip" id="voNoteAnswer" style="display:none"><b>「仅播放视频」已开启</b>：AI 做题自动停用 —— 不抓题、不作答、不提交，这个开关暂时不可用（原值保留，关掉「仅播放视频」自动恢复）。</p>
           <div class="row"><span>题旁显示进度</span><input type="checkbox" id="showProgress" ${c.showProgress ? 'checked' : ''}></div>
           <div class="row"><span>作答方式</span>
             <select id="answerMode">
@@ -10072,13 +10681,6 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           <div class="row" id="rowConcurrency"><span>并发请求数</span><input type="number" id="answerConcurrency" min="1" max="10" value="${WorkModule.concurrency()}"></div>
           <div class="row"><span>失败重试次数</span><input type="number" id="answerRetries" min="0" max="5" value="${Number(c.answerRetries) || 0}"></div>
           <div class="row"><span>演练模式</span><input type="checkbox" id="dryRun" ${c.dryRun ? 'checked' : ''}></div>
-          <p class="tip">演练：只抓题、调接口、报告"打算填什么"，<b>不点选项、不提交</b>。排查选择器问题时先开它。</p>
-          <p class="tip" id="modeTip">
-            <b>逐题作答</b>：一次只发一道题、答完再发下一道 —— 最稳，10 道题就是 10 次串行往返。<br>
-            <b>并发作答</b>（v1.10.1）：同样每题一个请求、拿到答案立刻回填、单题失败不连坐，只是<b>同时最多发「并发请求数」路</b>（默认 5），把等待时间压成约 1/5。v1.10.1 去掉了原先 150ms 的派发间隔 —— 那个 sleep 在后台标签页会被浏览器放大，是「并发比逐题还慢」的根因；个别题没拿到答案时会自动串行补答一次，保证最坏也不慢于逐题。<br>
-            <b>整卷一次</b>：所有题打包成一个请求，往返最少，但整卷一起干等、失败就整卷重来。<br>
-            提示：接口若频繁返回 <code>429</code>（限流），把并发请求数调到 2~3；调成 1 就等价于逐题作答。
-          </p>
           <div class="row"><span>接口模式</span>
             <select id="apiMode">
               <option value="ai" ${c.apiMode !== 'custom' ? 'selected' : ''}>AI 直连（内置提示词）</option>
@@ -10095,13 +10697,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
               <textarea id="promptTemplate" class="tall">${esc(c.promptTemplate)}</textarea>
             </div>
             <div class="row"><span>地址已是完整路径</span><input type="checkbox" id="apiUrlFull" ${c.apiUrlFull ? 'checked' : ''}></div>
-            <p class="tip">
-              地址填 <b>base</b> 即可（如 <code>https://api.openai.com/v1</code>），脚本自动补 <code>/chat/completions</code>；
-              兼容 OpenAI / DeepSeek / 通义 / 各类中转站。只有路径不规则的网关才需要勾「完整路径」。
-              <b>v1.11.0：密钥留空会自动降级到免费 Pollinations（openai-fast，无需 Key）</b>，地址/模型栏可不填；
-              若要把密钥写在 URL 里或用本地模型，请切「自定义接口」。
-              提示词里必须保留 <code>id</code> 与 <code>answer</code> 的输出约定，否则回填会失败。
-            </p>
+            <p class="tip"><b>v1.14.0：密钥留空会自动降级到免费 Pollinations（openai-fast，无需 Key）</b>，地址/模型栏可不填；若要把密钥写在 URL 里或用本地模型，请切「自定义接口」。</p>
           </div>
 
           <div id="customFields" class="sub">
@@ -10124,23 +10720,17 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
             <div class="row"><span>响应路径</span><input type="text" id="respPath" value="${esc(c.respPath)}" placeholder="data"></div>
             <div class="row"><span>id 字段</span><input type="text" id="respIdKey" value="${esc(c.respIdKey)}"></div>
             <div class="row"><span>答案字段</span><input type="text" id="respAnswerKey" value="${esc(c.respAnswerKey)}"></div>
-            <p class="tip">响应约定：<code>{"${esc(c.respPath || '')}":[{"id":"q1","answer":"A"}]}</code>；多选写 "AB"，判断写 "对"/"错" 或 "A"/"B"，填空多空用 | 分隔。</p>
           </div>
 
           <div class="row"><span>自动提交</span><input type="checkbox" id="autoSubmit" ${c.autoSubmit ? 'checked' : ''}></div>
           <div class="row"><span>提交前确认</span><input type="checkbox" id="submitConfirm" ${c.submitConfirm ? 'checked' : ''}></div>
           <div class="row"><span>兜底答案</span><input type="text" id="fallbackAnswer" value="${esc(c.fallbackAnswer)}" placeholder="留空=跳过"></div>
-          <p class="tip">
-            AI 模式下<strong>密钥只存在本地</strong>，只用于给上面那个地址发 <code>Authorization</code> 头。
-            模型不按格式返回时脚本会逐层降级解析；仍然解析不出的题会跳过（除非填了兜底答案）。
-          </p>
         </div>
 
         <div class="sec">
           <h4>性能</h4>
           <div class="row"><span>收集运行日志</span><input type="checkbox" id="logEnabled" ${c.logEnabled ? 'checked' : ''}></div>
           <div class="row"><span>控制台调试输出</span><input type="checkbox" id="debug" ${c.debug ? 'checked' : ''}></div>
-          <p class="tip">觉得卡就关掉日志；只在排查问题时开调试输出。</p>
         </div>
 
         <div class="sec">
@@ -10160,7 +10750,69 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           <div class="btns">
             <button class="danger" id="btnKill">紧急停止</button>
           </div>
-          <p class="tip">日志只存在 Tampermonkey 本地存储里（脚本 → Storage 标签可查），不会上传。导出的文件会自动打码 API 密钥。</p>
+          <div class="btns">
+            <button id="btnHelp">帮助 / 功能说明</button>
+          </div>
+        </div>
+
+        <div class="sec" id="helpSec" style="display:none">
+          <h4>帮助 · 功能说明</h4>
+          <p class="tip">主面板只保留开关，详细解释都收在这里。点下面标题展开，默认全部收起。</p>
+
+          <details class="hItem">
+            <summary>视频：有进度跳结尾 / 最小进度</summary>
+            <p class="tip">播放器已经带着上次的进度打开时，直接跳到末尾试一次，跳完仍走完整的完成确认。超星按累计播放时长算进度，<b>seek 不一定被接受</b>；不被接受会自动退回原位置继续播。「最小进度」是判定门槛，低于它当作从头播，不跳。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>视频：侵入式反暂停</summary>
+            <p class="tip">会篡改页面的 document.hidden，可能干扰超星自身的资源清理逻辑。<b>默认关闭</b>，只有防暂停压不住切屏暂停时才打开。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>任务范围：播放视频 / 文档阅读 / 答题</summary>
+            <p class="tip">最上面的<b>任务范围</b>决定这一轮做哪几类任务：勾上的才做，没勾的模块<b>不启动、不切过去、也不等它完成</b>（细分开关会灰掉，值原样保留）。可以只刷视频、只读文档、只答题，也可以任意组合。<br><b>自动下一节</b>也跟着范围走：本节<b>范围内</b>的任务点都做完就切下一节，范围外没做的任务点原样留着。含未做测验的小节永远不会画出章节完成标记，所以范围不是三项全勾时，脚本<b>不</b>再死等完成标记 —— 它只认"视频真的播到末尾 / 文档真的翻到底 / 答题自己报告已完成"。<br>只勾视频时走的是经过最多真机验证的那条路：本节的视频一播完就切下一节，<b>没有视频任务点的小节直接跳过</b>；顶层看不到播放器（跨域 / 套层）时，播放器所在的 frame 会心跳上报，<b>没播完就绝不跳</b>。都做完且走到最后一节时按<b>刷完回个人空间</b>收工。<br>三项全勾时是原来的行为：只认目录里的章节完成标记。默认<b>答题是不勾的</b>，需要 AI 做题时自己勾上。<br><b>三项都不勾</b>就是<b>完全停止</b>：视频不播、文档不翻、不答题、也不自动切节，重新勾上任意一项即恢复（v1.13.1）。<br>旧版的「仅播放视频」开关会自动迁移成"只勾视频"。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>任务完成判定：自动下一节 / 刷完回个人空间</summary>
+            <p class="tip"><b>任务范围三项全勾</b>时，<b>自动下一节</b>的唯一依据是<b>目录里当前章节的完成标记</b>：显示「已完成」就点下一节，没显示就一直等。上面这个选择器对不上，脚本就永远不跳 —— 点「诊断」能看到每个选择器命中了几个元素。<br>范围不是三项全勾时，改按<b>本节范围内的任务点</b>推进（见上面的「任务范围」说明），不再等整章完成标记。<br>「跳转前确认完成」只作用于视频 / 文档自己的本地确认流程，<b>不再决定要不要跳转</b>。<br><b>刷完回个人空间</b>：整门课的任务点都做完时，整页跳到上面那个地址（默认按站点自动取：超星用「我的空间」，智慧华科大用门户首页，面板里可改）。三项全勾时判据是<b>目录里再也没有「N个待完成任务点」</b>＋<b>已经走到最后一节</b>＋连续两轮都成立，<b>不要求</b>最后一节自己有完成标记（目录末尾常常是没有任务点的收尾小节）。想刷完停在原地就把它关掉。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>文档 / PPT：全屏翻页 / 平滑滚动 / 速度</summary>
+            <p class="tip"><b>全屏翻页</b>：阅读器在窗口模式下翻页有时不记进度，任务点统计不到。开启后脚本会先<b>进入全屏 → 一直翻到底 → 退出全屏</b>，这样进度才会被完整记上。优先点阅读器自带的「全屏」按钮（CSS 全屏）；没有这个按钮时用浏览器全屏 API —— 后者需要用户手势，被拒绝就只记一行日志、按窗口模式照常翻页，不会卡住。只在脚本自己进入全屏时才自动退出，用户手动开的全屏不会被动。<br><b>平滑滚动</b>：开启后文档会以设定<b>速度</b>连续匀速往下滚，<b>中途不停顿</b>；旧版是每 3 秒推一屏、滑完就停，看起来走走停停。<b>速度</b>是像素/秒，默认 600：约 1 秒滚过一屏。调慢看得更仔细，调快刷得更赶。<br>标签页切到后台时浏览器会暂停动画帧，此时脚本改为<b>直接跳</b>一段 —— 看不见就不必平滑，但进度照常前进。关掉「平滑滚动」即恢复整屏瞬移翻页。<br>「任务范围」里没勾<b>文档 / PPT 阅读</b>时，这一整段都不会运行（细分开关灰掉，值保留）。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>答题：演练模式</summary>
+            <p class="tip">只抓题、调接口、报告"打算填什么"，<b>不点选项、不提交</b>。排查选择器问题时先开它。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>答题：逐题 / 并发 / 整卷一次</summary>
+            <p class="tip"><b>逐题作答</b>：一次只发一道题、答完再发下一道 —— 最稳，10 道题就是 10 次串行往返。<br><b>并发作答</b>：同样每题一个请求、拿到答案立刻回填、单题失败不连坐，只是<b>同时最多发「并发请求数」路</b>（默认 5），把等待时间压成约 1/5；个别题没拿到答案时会自动串行补答一次，保证最坏也不慢于逐题。<br><b>整卷一次</b>：所有题打包成一个请求，往返最少，但整卷一起干等、失败就整卷重来。<br>提示：接口若频繁返回 <code>429</code>（限流），把并发请求数调到 2~3；调成 1 就等价于逐题作答。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>答题：API 地址与提示词</summary>
+            <p class="tip">地址填 <b>base</b> 即可（如 <code>https://api.openai.com/v1</code>），脚本自动补 <code>/chat/completions</code>；兼容 OpenAI / DeepSeek / 通义 / 各类中转站。只有路径不规则的网关才需要勾「完整路径」。提示词里必须保留 <code>id</code> 与 <code>answer</code> 的输出约定，否则回填会失败。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>答题：自定义接口响应约定</summary>
+            <p class="tip">响应格式：<code>{"${esc(c.respPath || '')}":[{"id":"q1","answer":"A"}]}</code>；多选写 "AB"，判断写 "对"/"错" 或 "A"/"B"，填空多空用 | 分隔。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>答题：密钥与解析</summary>
+            <p class="tip">AI 模式下<b>密钥只存在本地</b>，只用于给上面那个地址发 <code>Authorization</code> 头。模型不按格式返回时脚本会逐层降级解析；仍然解析不出的题会跳过（除非填了兜底答案）。</p>
+          </details>
+
+          <details class="hItem">
+            <summary>性能 / 日志</summary>
+            <p class="tip">觉得卡就关掉「收集运行日志」；只在排查问题时开「控制台调试输出」。日志只存在 Tampermonkey 本地存储里（脚本 → Storage 标签可查），不会上传。导出的文件会自动打码 API 密钥。</p>
+          </details>
         </div>
 
         <div class="sec">
@@ -10179,31 +10831,50 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       };
 
       /*
-       * 「仅播放视频」的联动（v1.9.0）：它会**自动**停用答题 / 文档，所以开关一勾上
-       * 就把那两个复选框灰掉，免得"看着能点、其实不生效"骗过用户。
-       * 灰掉的开关**保留原值** —— 只是暂时不可用；answerActive / docActive 只叠了
-       * 一层模式判定、没动配置本身，关掉「仅播放视频」就自动恢复原设置。
+       * 任务范围的联动（v1.13.0）：取消勾选某一类时，把它下面的细分开关灰掉，
+       * 免得"看着能调、其实不生效"骗过用户。灰掉只是不可编辑，值原样留着 ——
+       * 重新勾上就恢复，不需要另存一份"原值"。
        */
-      const syncVideoOnlyUI = () => {
-        const lock = !!CONFIG.videoOnly;
-        for (const id of ['answerEnabled', 'docEnabled', 'docSmooth', 'docScrollSpeed']) {
-          const el = $(id);
-          if (!el) continue;
-          el.disabled = lock;
-          el.title = lock ? '「仅播放视频」开启时自动停用，此开关暂不可用' : '';
-        }
-        for (const id of ['voNoteAnswer', 'voNoteDoc']) {
-          const note = $(id);
-          if (note) note.style.display = lock ? 'block' : 'none';
-        }
+      const syncScopeUI = () => {
+        const gray = (ids, kind, title) => {
+          for (const id of ids) {
+            const el = $(id);
+            if (!el) continue;
+            el.disabled = !scopeOn(kind);
+            el.title = !scopeOn(kind) ? title : '';
+          }
+        };
+        gray(['videoMute', 'keepPlaying', 'videoSpeed', 'videoJumpToEnd',
+              'videoJumpMinProgress', 'aggressiveAntiPause'],
+             'video', '「播放视频」未勾选，这些视频选项暂不可用');
+        gray(['docSmooth', 'docScrollSpeed', 'docFullscreen'],
+             'doc', '「文档 / PPT 阅读」未勾选，这些文档选项暂不可用');
+        gray(['showProgress'], 'answer', '「答题」未勾选，题旁进度不会出现');
       };
 
-      $('videoOnly').addEventListener('change', (e) => {
-        saveConfig({ videoOnly: e.target.checked });
-        log(`设置 videoOnly = ${e.target.checked}${e.target.checked ? '（仅播放视频：答题 / 文档自动停用）' : ''}`);
-        syncVideoOnlyUI();
-      });
-      bindToggle('videoEnabled', 'videoEnabled');
+      /*
+       * 范围勾选直接写 videoEnabled / docEnabled / answerEnabled ——
+       * 不再另存一份 taskScope，避免"面板显示的范围"和"实际生效的范围"对不上。
+       * v1.13.1：允许三项全部取消 —— 空范围就是"完全停止"，由用户自己决定，
+       * 不再强行把刚取消的那一项按回去。
+       */
+      const bindScope = (kind) => {
+        const id = 'scope' + kind.charAt(0).toUpperCase() + kind.slice(1);
+        $(id).addEventListener('change', (e) => {
+          const on = e.target.checked;
+          saveConfig({ [kind + 'Enabled']: on });
+          if (!taskScopeList().length) {
+            log('任务范围：三项都没勾 → 脚本完全停止（不播放、不翻页、不答题、不自动切节）');
+          } else {
+            log(`任务范围：${SCOPE_LABEL[kind]} → ${on ? '做' : '不做'}（当前 ${scopeText()}）`);
+          }
+          syncScopeUI();
+        });
+      };
+
+      bindScope('video');
+      bindScope('doc');
+      bindScope('answer');
       bindToggle('videoMute', 'videoMute');
       bindToggle('keepPlaying', 'keepPlaying');
       bindToggle('videoJumpToEnd', 'videoJumpToEnd');
@@ -10211,8 +10882,8 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       bindToggle('gotoSpaceWhenDone', 'gotoSpaceWhenDone');
       bindToggle('aggressiveAntiPause', 'aggressiveAntiPause');
       bindToggle('requireComplete', 'requireComplete');
-      bindToggle('docEnabled', 'docEnabled');
       bindToggle('docSmooth', 'docSmooth');
+      bindToggle('docFullscreen', 'docFullscreen');
 
       /*
        * 滚动速度滑杆（v1.10.8）。
@@ -10237,7 +10908,6 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
         docSpeedEl.addEventListener('input', (e) => applyDocSpeed(e.target.value, false));
         docSpeedEl.addEventListener('change', (e) => applyDocSpeed(e.target.value, true));
       }
-      bindToggle('answerEnabled', 'answerEnabled');
       bindToggle('showProgress', 'showProgress');
       bindToggle('dryRun', 'dryRun');
       bindToggle('autoSubmit', 'autoSubmit');
@@ -10277,8 +10947,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       // 并发数夹在 1~10（理由见 WorkModule.concurrency）。
       const syncAnswerModeUI = () => {
         // 并发数只在「并发作答」下有意义 —— 留着会让用户以为逐题模式也在并发。
-        // 说明文字（modeTip）常显：三种方式的取舍和"撞 429 就调小"的建议
-        // 在任何模式下都用得上。
+        // 三种方式的取舍与"撞 429 就调小"的建议已移到最下面的「帮助」里。
         const row = $('rowConcurrency');
         if (row) row.style.display = CONFIG.answerMode === 'parallel' ? '' : 'none';
       };
@@ -10318,13 +10987,13 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
         log(`答题模式切换为 ${e.target.value === 'custom' ? '自定义接口' : 'AI 直连'}`);
       });
 
-      /* v1.11.0：密钥一填/一清，徽标立刻反映"免费源 ↔ 直连"的真实状态 */
+      /* v1.14.0：密钥一填/一清，徽标立刻反映"免费源 ↔ 直连"的真实状态 */
       $('apiKey').addEventListener('input', () => {
         saveConfig({ apiKey: $('apiKey').value.trim() });
         applyMode();
       });
 
-      /* v1.11.0：手动重新识别本站（换版式 / 模型给错了选择器时用） */
+      /* v1.14.0：手动重新识别本站（换版式 / 模型给错了选择器时用） */
       $('btnAdaptSite').onclick = async () => {
         this.flash('正在调用模型识别本站结构…');
         const p = await SITE_ADAPTER.ensure({ force: true, timeoutMs: 20000 });
@@ -10345,7 +11014,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
 
       applyMode();
       syncAnswerModeUI();   // 并发数输入框只在「并发作答」下显示
-      syncVideoOnlyUI();   // 「仅播放视频」开着的话，一挂载就把答题/文档开关灰掉
+      syncScopeUI();        // 没勾的任务类型，把它的细分开关灰掉
 
       const collect = () => ({
         apiUrl: $('apiUrl').value.trim(),
@@ -10479,18 +11148,17 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           `收集运行日志: ${CONFIG.logEnabled ? '开' : '**关**（面板日志区只显示诊断/自检结果，看不到运行日志）'}`,
           '',
           `自动下一节: ${CONFIG.autoNext ? '开' : '关'}`,
-          `仅播放视频: ${CONFIG.videoOnly
-            ? `开（只刷视频：AI 做题 / 文档翻页已自动停用${CONFIG.autoNext ? '，播完视频直接下一节' : '；未开自动下一节，播完不跳'}）`
-            : '关'}`,
+          `任务范围: ${scopeText()}` +
+            (scopeIsAll()
+              ? '（三项全做：按目录完成标记切下一节）'
+              : `（只做勾选的：按范围内的任务点推进${videoOnlyMode() ? '·只勾视频走 videoOnlyStep' : ''}）`),
           `刷完回空间: ${CONFIG.gotoSpaceWhenDone ? `开 → ${CONFIG.spaceUrl || SPACE_URL_DEFAULT}` : '关'}`,
           `收工判定: ${NextModule.finishReport()}`,
           `目录项: ${NextModule.catalogItems().length} 个 | 任务点标签: ${NextModule.taskTabs().length} 个` +
             ` | 「下一节」按钮: ${findNextButton(document) ? '已找到' : '未找到'}`,
           `目录选择器命中（顶层/含子 frame）: ${catalogProbe()}`,
           '',
-          `答题开关: ${CONFIG.answerEnabled
-            ? (answerActive() ? '开' : '开（但「仅播放视频」已自动停用，不抓题不作答）')
-            : '关（开了才会观察题目）'}`,
+          `答题开关: ${answerActive() ? '在范围内（会抓题作答）' : '不在任务范围（不抓题、不作答、不提交）'}`,
           `自动提交: ${CONFIG.autoSubmit ? '开' : '关（关了脚本不会自动点提交）'}`,
           `提交弹窗: ${WorkModule.findDialogConfirm() ? '检测到确定按钮（会点）' : '未检测到（弹窗出现时点「弹窗诊断」）'}`,
           `作答方式: ${CONFIG.answerMode === 'batch'
@@ -10645,22 +11313,35 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
         pushLog('【结构诊断】\n' + text);
       };
 
+      /*
+       * 帮助按钮（v1.11.0）。
+       *
+       * 主面板为了精简把长段说明全部移到了最下面，平时不占高度。
+       * 这里只做显隐切换：展开后滚到面板底部，免得用户以为"点了没反应"。
+       * 内容本身用 <details> 逐条收起，展开帮助也不会一下刷出一大屏。
+       */
+      $('btnHelp').onclick = () => {
+        const sec = $('helpSec');
+        if (!sec) return;
+        const show = sec.style.display === 'none';
+        sec.style.display = show ? 'block' : 'none';
+        $('btnHelp').textContent = show ? '收起帮助' : '帮助 / 功能说明';
+        if (show) this.body.scrollTop = this.body.scrollHeight;
+      };
+
       // 紧急停止：一键关掉所有功能并清空定时器，不用关标签页
       $('btnKill').onclick = () => {
         if (!confirm('紧急停止：将关闭全部自动功能并清除所有定时器。继续？')) return;
         saveConfig({
           videoEnabled: false, docEnabled: false, answerEnabled: false,
           autoNext: false, keepPlaying: false, logEnabled: false,
-          // 「仅播放视频」也一并关掉：它是停用答题/文档的开关源，留着的话
-          // 面板里那两个复选框还是灰的，用户会以为面板也坏了
-          videoOnly: false,
         });
         DocModule.stop();
         WorkModule.stop();
         Timers.clearAll();
         logQueue.length = 0;
         console.warn('[超星助手] 已紧急停止，定时器已清空');
-        syncVideoOnlyUI();   // 解锁被「仅播放视频」灰掉的答题/文档开关
+        syncScopeUI();   // 范围全空 → 各段的细分开关一起灰掉，防止看起来还在跑
         /*
          * clearAll() 把面板自己的日志轮询也一起清掉了，而且不会自己恢复 ——
          * 之后面板就再也不刷新日志，顶层「活动定时器」永远是 0，
@@ -11003,6 +11684,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
     lastDoneAt: 0,      // 上次广播的时间（心跳刷新用）
     lastTabSwitchAt: 0, // 最近一次"章节内换任务点"的时间（冷却用）
     holdKey: '',        // 上次记过的"不推进原因"（同一个原因只打一次日志）
+    scopeSig: '',       // v1.13.1：上次的任务范围签名（变化时重置 holdKey，让日志重新说一遍）
     seqVideos: null,    // 上次顺序编排时的视频列表（判断"编排结果变没变"）
     seqActiveIdx: -1,   // 上次顺序编排选中的下标（-1 = 全部已到完成线）
     finishStrikes: 0,   // "整门课都做完了"连续成立了几轮（见 courseAllDone）
@@ -11016,6 +11698,14 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
      * 对象由 videoOnlyReady() 负责创建与重置，别处只读。
      */
     _vo: null,
+    /*
+     * ★ v1.13.0：任务范围推进状态（见 scopeStep）。
+     *
+     * 和 _vo 一样按小节重建，别混用：_vo 是"只勾视频"那条老路的状态，
+     * 这里多记了「已做完的标签下标」和「当前标签什么时候激活的」（用来给
+     * 文档 / 答题的时间戳标记划一条时间线，排除上一个任务点残留的标记）。
+     */
+    _scope: null,
     /*
      * v1.8.0：任务点标签所在的那一层 document（缓存 5 秒）。
      * 白标站把标签放在中间那层 iframe 里，每 3 秒重新遍历一遍全部 frame 不值当。
@@ -11096,6 +11786,8 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       }
       // ★ v1.9.1：开始收视频 frame 的心跳（仅播放视频的超时兜底靠它把关）
       this.watchVideoStates();
+      // ★ v1.13.0：开始收文档 / 答题 frame 的进度心跳（跨域也能到）
+      this.watchScopeStates();
       this.loop(3000);
     },
 
@@ -11142,6 +11834,100 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
           /* 任何异常都不能影响页面自己的消息通道 */
         }
       });
+    },
+
+    /*
+     * ★ v1.13.0：文档 / 答题 frame 的进度心跳（见 MSG_SCOPE_STATE）。
+     *
+     * 键同样是发送方的 window。额外记一个 firstSeen（本页第一次收到这个 window
+     * 的时间）—— scopeSource() 用它把"激活之前就已经在发消息的旧 frame"排除掉，
+     * 避免切走再切回来时把上一个任务点的 bottom / done 当成这一份的。
+     */
+    scopeMsgs: new Map(),
+    _scopeWatch: false,
+
+    watchScopeStates() {
+      if (this._scopeWatch) return;
+      this._scopeWatch = true;
+      window.addEventListener('message', (e) => {
+        try {
+          const d = e && e.data;
+          if (!d || d.__cx !== MSG_SCOPE_STATE) return;
+          if (!e.source) return;
+          const now = Date.now();
+          let rec = this.scopeMsgs.get(e.source);
+          if (!rec) {
+            rec = { kind: '', firstSeen: now, phase: '', at: 0 };
+            this.scopeMsgs.set(e.source, rec);
+          }
+          if (d.kind) rec.kind = String(d.kind);
+          rec.phase = String(d.phase || '');
+          // 记**收到**的时间，不用发送方的时钟（和视频心跳同一个理由）
+          rec.at = now;
+          if (this.scopeMsgs.size > 50) {
+            for (const [k, v] of this.scopeMsgs) {
+              if (now - (v.at || v.firstSeen) > 180000) this.scopeMsgs.delete(k);
+            }
+          }
+        } catch (err) {
+          /* 任何异常都不能影响页面自己的消息通道 */
+        }
+      });
+    },
+
+    /**
+     * 挑出"当前激活的那个范围内任务点"对应的 frame。
+     *
+     * 先按 firstSeen 排除激活前就存在的旧 frame，只认激活后新出现的那个；
+     * 15 秒还挑不出来（页面复用同一个 frame）才退回"激活后仍活跃的最新状态"。
+     * 挑中后锁在 st.src 上，后续只看它——不然两个 frame 一起报会互相打架。
+     */
+    scopeSource(st, kind) {
+      if (!this.scopeMsgs || !this.scopeMsgs.size) return null;
+      if (st.src) {
+        const rec = this.scopeMsgs.get(st.src);
+        if (rec && rec.kind === kind) {
+          // 90 秒没再说话 → 那个 frame 多半已经销毁，重新挑
+          if (Date.now() - (rec.at || rec.firstSeen) < 90000) return st.src;
+        }
+        st.src = null;
+      }
+      /*
+       * 在"激活之后才出现"的候选里挑**最晚出现**的那个：
+       * 文档阅读器 / 答题题目常在外壳 iframe 里面再套一层，内层比外壳晚加载，
+       * firstSeen 更大。等 1.5 秒让内层报到，避免把外壳锁成"当前任务点"。
+       */
+      let best = null;
+      let bestSeen = 0;
+      for (const [src, rec] of this.scopeMsgs) {
+        if (rec.kind !== kind) continue;
+        if (st.srcSkip && st.srcSkip.has(src)) continue;
+        if (rec.firstSeen < st.activeSince) continue;
+        if (rec.firstSeen > bestSeen) { bestSeen = rec.firstSeen; best = src; }
+      }
+      if (best && Date.now() - bestSeen >= 1500) {
+        st.src = best;
+        log(`${this.scopeTag()}：已锁定${kind === 'doc' ? '文档' : '答题'} frame`);
+        return best;
+      }
+      if (best) return null;   // 再等半拍，让更深的那层也报上来
+      // 兜底：15 秒还挑不出来（复用 frame 的页面）→ 取激活后仍然活跃的那一个
+      if (Date.now() - st.activeSince > 15000) {
+        let best = null;
+        let bestAt = 0;
+        for (const [src, rec] of this.scopeMsgs) {
+          if (rec.kind !== kind) continue;
+          if (rec.at < st.activeSince) continue;
+          if (rec.at > bestAt) { best = src; bestAt = rec.at; }
+        }
+        if (best) {
+          st.src = best;
+          log(`${this.scopeTag()}：没有新出现的${kind === 'doc' ? '文档' : '答题'} frame，` +
+              '改用当前活跃的那一个');
+          return best;
+        }
+      }
+      return null;
     },
 
     /**
@@ -11258,18 +12044,20 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       }
 
       /*
-       * ★ v1.9.0「仅播放视频」：跳转判据整体换掉，走 videoOnlyStep() 自己一条路。
+       * ★ v1.13.0：任务范围不是"三项全做"时，跳转判据整体换掉，走 scopeStep()。
        *
        * 正常模式"只认目录完成标记"（文件头第 4 条）在这里会**永远卡住**：
-       * 测验 / 文档任务点根本不会去做，章节完成标记也就永远画不出来。
-       * 所以这一模式把判据换成"本节的视频真的播到末尾"，做完的跳走、
-       * 没做的任务点原样留着。两条路互斥，不会有两套判据各跳一次。
+       * 没勾的任务点根本不会去做，章节完成标记也就永远画不出来。
+       * 所以这一模式把判据换成"本节**范围内**的任务都做完了"，做完的跳走、
+       * 范围外的任务点原样留着。两条路互斥，不会有两套判据各跳一次。
+       *
+       * 只勾视频时 scopeStep() 会把活交给经过最多真机验证的 videoOnlyStep()。
        */
-      if (CONFIG.autoNext && videoOnlyMode()) {
+      if (CONFIG.autoNext && !scopeIsAll()) {
         try {
-          this.videoOnlyStep(item);
+          this.scopeStep(item);
         } catch (e) {
-          warn('「仅播放视频」推进异常（已忽略，继续观察）:', (e && e.message) || e);
+          warn('任务范围推进异常（已忽略，继续观察）:', (e && e.message) || e);
         }
         return;
       }
@@ -11332,6 +12120,343 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       const n = item || this.currentCatalogItem();
       if (!n) return false;
       try { return Completeness.markFound(n); } catch (e) { return false; }
+    },
+
+    /* ------------------------------------------------------------
+     * ★ v1.13.0：任务范围推进
+     *
+     * 范围不是"三项全做"时，本节的判定口径变成：
+     *   · 只处理范围里勾了的标签，范围外的标签**不点、不等**；
+     *   · 范围内每个标签都做完（视频播到末尾 / 文档翻到底 / 答题自己报完成）
+     *     → 稳一轮 → 切下一节；
+     *   · 本节没有范围内的任务点 → 连续几轮确认后整节跳过；
+     *   · 已经走到最后一节且范围内都做完 → 按「刷完回个人空间」收工。
+     *
+     * 为什么不能沿用"目录完成标记"：没勾的任务点不会去做，含测验的小节
+     * 永远画不出标记，等它就是永久卡住（这正是 v1.9.0 只刷视频模式破例的原因，
+     * 现在把同一条口径推广到任意组合）。
+     *
+     * 只勾视频时直接交给 videoOnlyStep()：那条路有一整套视频 frame 心跳兜底，
+     * 是踩过最多坑、最稳的一条，没必要重写。
+     * ------------------------------------------------------------ */
+
+    /**
+     * 任务点标签属于哪一类。
+     *
+     * 依据是超星写在 li 上的名字（title，缺失时用文字），和 isVideoTab 同一条线。
+     * 「阅读」刻意不归到 doc：那是"阅读时长"型任务点，DocModule 明确不接管
+     * （见 isReadingTimeTask），归进来只会永远等一个不会开始的任务。
+     */
+    tabKind(tab) {
+      const n = this.tabName(tab);
+      if (/视频|音频/.test(n)) return 'video';
+      if (/测验|作业|考试|答题|问卷|投票|讨论/.test(n)) return 'answer';
+      if (/文档|PPT|PDF|图书|资料|课件/i.test(n)) return 'doc';
+      return 'other';
+    },
+
+    /** 范围推进的日志前缀 */
+    scopeTag() { return `任务范围（${scopeText()}）`; },
+
+    /** 取（必要时重建）本节的推进状态；换小节自动清空 */
+    scopeState(item) {
+      const key = this._voSectionKey(item);
+      if (!this._scope || this._scope.key !== key) {
+        this._scope = {
+          key: key,
+          since: Date.now(),       // 本节开始时刻（诊断/时间线参考）
+          doneTabs: new Set(),     // 范围内已做完的标签下标
+          activeIdx: null,         // 当前观察的标签下标
+          activeSince: Date.now(), // 当前标签的激活时刻（给文档/答题心跳划时间线）
+          emptyStrikes: 0,         // "本节没有范围内任务"连续成立几轮
+          endStrikes: 0,           // "范围内都做完了"连续成立几轮
+          finishStrikes: 0,        // "已在最后一节"连续成立几轮
+          noMediaSince: 0,         // 等播放器/文档的起点
+          src: null,               // 锁定的文档/答题 frame（见 scopeSource）
+          // 本节刚开始时已经在发消息的 frame 都是上一节的，排除掉
+          srcSkip: new Set(this.scopeMsgs ? this.scopeMsgs.keys() : []),
+          clickAt: 0,              // 刚点完标签的时间（下一次激活用它当时间线起点）
+          started: false,          // 是否已经在本节激活过某个任务点（第一次用 since 当起点）
+        };
+        this.holdKey = '';
+      }
+      return this._scope;
+    },
+
+    /**
+     * 读某一类任务"做完了"的时间戳标记（见 markScopeDone）。
+     *
+     * 顶层和文档 / 答题 frame 同源时直接读 documentElement 上的属性；跨域读不到
+     * 返回 0，调用方会退回超星的 ans-job-finished 容器标记。
+     */
+    scopeMarkAt(kind) {
+      let best = 0;
+      const atName = `data-cx-${kind}-at`;
+      const stateName = `data-cx-${kind}-state`;
+      for (const d of dom.visibleDocs()) {
+        try {
+          const at = Number(d.documentElement.getAttribute(atName) || 0);
+          if (!at || at <= best) continue;
+          const state = d.documentElement.getAttribute(stateName) || '';
+          if (kind === 'answer' && state !== 'done') continue;
+          if (kind === 'doc' && state !== 'bottom' && state !== 'done') continue;
+          best = at;
+        } catch (e) { /* 忽略这一层 */ }
+      }
+      return best;
+    },
+
+    /**
+     * 任务点容器（div.ans-attach-ct）属于哪一类。
+     * 认不出来返回 'other'，调用方就不用它做判据（宁可退回标记，不乱猜）。
+     */
+    boxKind(box) {
+      if (!box) return 'other';
+      if (this.isVideoTaskBox(box)) return 'video';
+      let srcs = [];
+      try {
+        srcs = Array.from(box.querySelectorAll('iframe'))
+          .map((f) => String(f.getAttribute('src') || f.src || ''));
+      } catch (e) { srcs = []; }
+      for (const s of srcs) {
+        if (isScreenDocPath(s) || modulePathIs(s, 'read|pdf|doc|ppt|book|document')) return 'doc';
+        if (modulePathIs(s, 'work|exam|homework') || /\/work\/|\/exam\//i.test(s)) return 'answer';
+      }
+      return 'other';
+    },
+
+    /** 当前可见内容里某一类任务点的容器 + 超星认没认（跨域时的兜底判据） */
+    scopeTaskBoxes(kind) {
+      const out = [];
+      for (const d of dom.visibleDocs()) {
+        let boxes = [];
+        try { boxes = Array.from(d.querySelectorAll('div.ans-attach-ct')); } catch (e) { boxes = []; }
+        for (const box of boxes) {
+          let k = 'other';
+          try { k = this.boxKind(box); } catch (e) { k = 'other'; }
+          if (k !== kind) continue;
+          let finished = false;
+          try { finished = box.classList.contains('ans-job-finished'); } catch (e) { finished = false; }
+          out.push({ box: box, finished: finished });
+        }
+      }
+      return out;
+    },
+
+    /** 激活的文档标签做完了没有 */
+    scopeDocTabDone(st) {
+      // 1) 跨域主通路：阅读器 frame 的 postMessage 心跳
+      const src = this.scopeSource(st, 'doc');
+      if (src) {
+        const rec = this.scopeMsgs.get(src);
+        if (rec && (rec.phase === 'bottom' || rec.phase === 'done')) return true;
+      }
+      // 2) 同源时的快路径：documentElement 上的时间戳标记
+      if (this.scopeMarkAt('doc') >= st.activeSince) return true;
+      // 3) 最后兜底：超星画在任务点容器上的 ans-job-finished
+      const boxes = this.scopeTaskBoxes('doc');
+      if (boxes.length && boxes.every((b) => b.finished)) return true;
+      this.noteHold('scope-doc', `${this.scopeTag()}：等文档翻到最后一页…`);
+      return false;
+    },
+
+    /** 激活的答题标签做完了没有 */
+    scopeAnswerTabDone(st) {
+      const src = this.scopeSource(st, 'answer');
+      if (src) {
+        const rec = this.scopeMsgs.get(src);
+        if (rec && rec.phase === 'done') return true;
+      }
+      if (this.scopeMarkAt('answer') >= st.activeSince) return true;
+      const boxes = this.scopeTaskBoxes('answer');
+      if (boxes.length && boxes.every((b) => b.finished)) return true;
+      this.noteHold('scope-answer', `${this.scopeTag()}：等答题完成…`);
+      return false;
+    },
+
+    /** 激活的视频标签做完了没有（复用 videoOnly 那套单标签判据 + 心跳兜底） */
+    scopeVideoTabDone(st) {
+      const tasks = this.activeTabVideoTasks();
+      if (!tasks.length) {
+        if (!st.noMediaSince) {
+          st.noMediaSince = Date.now();
+          this.noteHold('scope-vo-loading', `${this.scopeTag()}：视频播放器还没挂上来，等它加载`);
+          return false;
+        }
+        if (Date.now() - st.noMediaSince < this.VO_NO_MEDIA_GRACE_MS) return false;
+        if (this.videoFrameUnfinished()) {
+          this.noteHold('scope-vo-live',
+            `${this.scopeTag()}：视频 frame 报「还有没播完的视频」，不按"等不到播放器"跳过`);
+          return false;
+        }
+        warn(`${this.scopeTag()}：视频标签下一直没等到播放器，跳过这个标签（不阻塞后面的任务）`);
+        return true;
+      }
+      st.noMediaSince = 0;
+      return this.videoOnlyAllDone(st, tasks, this.scopeTag()) === true;
+    },
+
+    /**
+     * 范围内的任务都做完了 → 切下一节 / 收工。
+     * 抽出来是为了"整章完成标记"和"范围内标签都做完"两条路共用同一个出口。
+     */
+    scopeAdvance(st) {
+      const items = this.catalogItems();
+      const curIdx = this.activeCatalogIndex(items);
+      const next = curIdx >= 0 ? this.nextCatalogItem(items, curIdx) : null;
+      if (!next) {
+        /*
+         * 已经是最后一个可导航小节。范围模式下没做的范围外任务点还在，
+         * courseAllDone() 的判据永远不成立，所以按范围自己的口径收尾：
+         * "范围内都做完 + 后面没有小节"，同样连续两轮成立才动手。
+         */
+        st.finishStrikes++;
+        if (CONFIG.gotoSpaceWhenDone && st.finishStrikes >= this.FINISH_STRIKES) {
+          log(`${this.scopeTag()}：已走到最后一节且范围内任务都完成 → 收工`);
+          this.gotoSpace();
+          return;
+        }
+        this.noteHold('scope-finish', CONFIG.gotoSpaceWhenDone
+          ? `${this.scopeTag()}：已在最后一节且范围内任务都完成，确认没有下一小节后收工`
+          : `${this.scopeTag()}：已到最后一节且范围内任务都完成，不再切换（「刷完回个人空间」是关的）`);
+        return;
+      }
+      log(`${this.scopeTag()}：本节范围内任务都完成 → 切下一节（范围外的任务点原样留着）`);
+      this.goNext();
+    },
+
+    /** 范围推进主入口：每轮 check() 调一次（只勾视频时转交 videoOnlyStep） */
+    scopeStep(item) {
+      if (videoOnlyMode()) { this.videoOnlyStep(item); return; }
+
+      // 一项都没勾：完全停止 —— 什么都不能做，**更不能**把整门课当"没有任务"跳过去
+      if (!taskScopeList().length) {
+        this.noteHold('scope-empty',
+          '任务范围：三项都没勾 → 脚本完全停止（不播放、不翻页、不答题、不自动切节；面板最上方勾一项即恢复）');
+        return;
+      }
+
+      if (this.cooldown()) return;
+      if (!item && this.tryOpenFirstChapter()) return;
+      if (!item) {
+        this.noteHold('scope-no-item',
+          `${this.scopeTag()}：认不出目录里的当前小节，先不动（点「诊断」看目录选择器命中）`);
+        return;
+      }
+
+      const st = this.scopeState(item);
+      const tabs = this.taskTabs();
+      /*
+       * 读不到任务点标签 → 不做范围推进。
+       * 没有标签就分不清"这一节到底有哪些任务"，硬判有把没做的范围内任务点
+       * 当成"没有"跳过去的风险，比停在这里等着更糟。
+       */
+      if (!tabs.length) {
+        this.noteHold('scope-no-tabs',
+          `${this.scopeTag()}：读不到任务点标签，先不自动切节（不会跳过范围内的任务）`);
+        return;
+      }
+
+      const kinds = tabs.map((t) => this.tabKind(t));
+      const pending = [];
+      const skipped = [];
+      let inScopeTabs = 0;
+      for (let i = 0; i < tabs.length; i++) {
+        const kind = kinds[i];
+        if (kind === 'other' || !scopeOn(kind)) { skipped.push(this.tabLabel(tabs[i])); continue; }
+        inScopeTabs++;
+        if (!st.doneTabs.has(i)) pending.push(i);
+      }
+
+      // 本节压根没有范围内的任务点 → 跳过整节（连续几轮确认，别被慢渲染骗了）
+      if (!inScopeTabs) {
+        st.emptyStrikes++;
+        if (st.emptyStrikes >= this.VO_EMPTY_STRIKES) {
+          log(`${this.scopeTag()}：本节没有范围内的任务点` +
+              `${skipped.length ? `（跳过：${skipped.join('、')}）` : ''} → 直接切下一节`);
+          this.scopeAdvance(st);
+        } else {
+          this.noteHold('scope-empty-section',
+            `${this.scopeTag()}：本节没有范围内的任务点，` +
+            `${Math.round(this.VO_EMPTY_STRIKES * this.POLL_MS / 1000)} 秒后自动跳过`);
+        }
+        return;
+      }
+      st.emptyStrikes = 0;
+
+      // 整章完成标记出现了 —— 范围内当然都做完了，直接走
+      if (Completeness.markFound(item)) {
+        log(`${this.scopeTag()}：目录已显示本节完成`);
+        this.scopeAdvance(st);
+        return;
+      }
+
+      // 范围内的都做完了 → 稳一轮再切（给超星把最后的进度上报完）
+      if (!pending.length) {
+        st.endStrikes++;
+        if (st.endStrikes < this.VO_END_STRIKES) {
+          this.noteHold('scope-settle',
+            `${this.scopeTag()}：本节范围内的任务点都已完成，等超星把最后的进度上报完再切`);
+          return;
+        }
+        this.scopeAdvance(st);
+        return;
+      }
+      st.endStrikes = 0;
+
+      const cur = this.activeTaskIndex(tabs);
+      if (cur < 0) {
+        this.noteHold('scope-no-active', `${this.scopeTag()}：认不出当前激活的任务点标签，先不动`);
+        return;
+      }
+
+      // 当前不在待做的范围内标签上（停在范围外 / 已完成）→ 切到第一个待做的
+      if (pending.indexOf(cur) < 0) {
+        if (Date.now() - this.lastTabSwitchAt < this.TAB_SWITCH_COOLDOWN) return;
+        this.lastTabSwitchAt = Date.now();
+        const target = tabs[pending[0]];
+        /*
+         * 记下点击时刻和"此刻已经存在的 frame 集合"：
+         * 真正要用的文档/答题 frame 会在点击之后才加载，它的 postMessage 才该被认。
+         */
+        st.clickAt = Date.now();
+        st.srcSkip = new Set(this.scopeMsgs ? this.scopeMsgs.keys() : []);
+        st.src = null;
+        log(`${this.scopeTag()}：切到范围内的任务点「${this.tabLabel(target)}」`);
+        this.click(target);
+        return;
+      }
+
+      // 当前就是待做的范围内标签：记下激活时刻，按类型判断做完没有
+      if (st.activeIdx !== cur) {
+        /*
+         * 刚点过标签就用点击时刻当时间线起点（frame 加载期间的心跳也算）；
+         * 超过 60 秒的旧点击不算，避免点空之后一直用过期的时间线。
+         * 本节第一次激活时用 since —— 脚本可能比任务点晚启动，不能把
+         * 启动前就已经到底的文档/做完的答题一律当没做。
+         */
+        const first = !st.started;
+        st.started = true;
+        st.activeSince = (st.clickAt && Date.now() - st.clickAt < 60000) ? st.clickAt
+          : (first ? st.since : Date.now());
+        st.clickAt = 0;
+        st.src = null;
+        st.activeIdx = cur;
+        st.noMediaSince = 0;
+      }
+
+      const kind = kinds[cur];
+      let done = false;
+      if (kind === 'video') done = this.scopeVideoTabDone(st);
+      else if (kind === 'doc') done = this.scopeDocTabDone(st);
+      else if (kind === 'answer') done = this.scopeAnswerTabDone(st);
+
+      if (done) {
+        st.doneTabs.add(cur);
+        st.activeIdx = null;
+        st.noMediaSince = 0;
+        log(`${this.scopeTag()}：任务点「${this.tabLabel(tabs[cur])}」已完成 ✓`);
+      }
     },
 
     /* ------------------------------------------------------------
@@ -11574,9 +12699,13 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
      * 给 VO_NO_MEDIA_GRACE_MS 的宽限，超时按"无可播"放行。和 MARK_GRACE_MS
      * 同一个理由：宁可退化成"跳过这个任务点"，也不要永久卡死在这一节。
      *
+     * @param {object} vo    本轮的状态（noMediaSince 等，见 videoOnlyReady）
+     * @param {Array}  tasks activeTabVideoTasks() 的结果
+     * @param {string} tag   日志前缀（默认「仅播放视频」；范围推进时传自己的名字）
      * @returns {boolean|null} true=都播完了 false=还有没播完 null=还在等播放器
      */
-    videoOnlyAllDone(vo, tasks) {
+    videoOnlyAllDone(vo, tasks, tag) {
+      const P = tag || '仅播放视频';
       const playable = [];
       let nulls = 0;
       for (const t of tasks) { if (t && t.video) playable.push(t); else nulls++; }
@@ -11584,7 +12713,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       if (nulls > 0) {
         if (!vo.noMediaSince) vo.noMediaSince = Date.now();
         if (Date.now() - vo.noMediaSince < this.VO_NO_MEDIA_GRACE_MS) {
-          this.noteHold('vo-null-player', `仅播放视频：还有 ${nulls} 个视频任务点的播放器没挂上来，等它加载`);
+          this.noteHold('vo-null-player', `${P}：还有 ${nulls} 个视频任务点的播放器没挂上来，等它加载`);
           return null;
         }
         /*
@@ -11595,10 +12724,10 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
          */
         if (this.videoFrameUnfinished()) {
           this.noteHold('vo-frame-live',
-            `仅播放视频：顶层挖不到这 ${nulls} 个播放器，但视频 frame 报「还有没播完的视频」，继续等`);
+            `${P}：顶层挖不到这 ${nulls} 个播放器，但视频 frame 报「还有没播完的视频」，继续等`);
           return null;
         }
-        warn(`仅播放视频：${nulls} 个视频任务点一直没等到播放器，按无可播处理（不阻塞后面的视频）`);
+        warn(`${P}：${nulls} 个视频任务点一直没等到播放器，按无可播处理（不阻塞后面的视频）`);
       } else {
         vo.noMediaSince = 0;
       }
@@ -11609,7 +12738,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
       }
       if (behind.length) {
         this.noteHold('vo-playing',
-          `仅播放视频：${playable.length} 个视频任务点里还有 ${behind.length} 个没播完（第 ${behind.join('、')} 个），继续播`);
+          `${P}：${playable.length} 个视频任务点里还有 ${behind.length} 个没播完（第 ${behind.join('、')} 个），继续播`);
         return false;
       }
       return true;
@@ -11738,6 +12867,21 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
      * **完成标记选择器对不上**（那条会明确写出来）。
      */
     finishReport() {
+      /*
+       * v1.13.0：范围不是三项全勾时，"收工"不再走 courseAllDone()，
+       * 而是 scopeAdvance() 自己的口径（范围内任务做完 + 后面没有小节）。
+       * 这里跟着换一套读数，否则诊断里永远显示"未完成任务点还有"，
+       * 用户会以为刷不完。
+       */
+      if (!scopeIsAll()) {
+        const st = this._scope;
+        return [
+          `任务范围 ${scopeText()}（按范围内任务推进）`,
+          st ? `已完成标签 ${st.doneTabs.size} 个` : '本节状态未建立',
+          `收工连续成立 ${st ? st.finishStrikes : 0}/${this.FINISH_STRIKES}`,
+          this.spaceJumped ? '已跳转' : '',
+        ].filter(Boolean).join(' / ');
+      }
       let items = [];
       try { items = this.catalogItems(); } catch (e) { items = []; }
       const curIdx = this.activeCatalogIndex(items);
@@ -11841,13 +12985,11 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
      */
     advanceTaskPoint(item) {
       /*
-       * ★ v1.9.0「仅播放视频」：章节内的标签推进整个不归这里管。
-       *
-       * 这里推进的下一站可能是「章节测验」/「阅读」标签 —— 而这一轮那些任务点
-       * 根本不做（AI 做题 / 文档翻页都停用了），切过去只会停在那儿发呆。
-       * 该切的标签（视频标签）由 videoOnlyReady() 自己挑，只切视频。
+       * ★ v1.13.0：范围不是"三项全做"时，章节内的标签推进整个由 scopeStep() 管，
+       * 根本走不到这里（check() 在调用 advanceTaskPoint 之前就 return 了）。
+       * 这里保留原来的顺序推进逻辑，只在三项全勾时使用。
        */
-      if (videoOnlyMode()) return;
+      if (!scopeIsAll()) return;
 
       const count = this.unfinishCount(item);
       if (count == null || count <= 0) return;   // 读不到计数 / 整章已完成 → 交给 goNext
@@ -12338,7 +13480,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
      * @returns {number} 选中的下标；没有可编排的（非视频标签 / 视频少于 2 个）返回 -1
      */
     sequenceVideos() {
-      if (!CONFIG.videoEnabled) return -1;    // 用户关掉了视频自动化 → 不碰播放器
+      if (!videoActive()) return -1;    // 视频不在任务范围（或关掉了自动化）→ 不碰播放器
 
       const tab = this.activeTab();
       if (!this.isVideoTab(tab)) return -1;   // 非视频标签：各自模块负责，不编排
@@ -13043,7 +14185,7 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
 
   async function main() {
     /*
-     * v1.11.0：先做站点自适应，再判角色。
+     * v1.14.0：先做站点自适应，再判角色。
      * 子 frame 只读缓存（不重复打模型）；顶层遇到陌生域名才真正调用模型。
      * 适配失败也只 warn，不拦住脚本 —— 老站点行为完全不变。
      */
@@ -13152,30 +14294,51 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
     Timers.every(() => reportSelf(true), 30000);
 
     onConfigChanged = () => {
-      if (VideoModule.video) VideoModule.applySettings();
-      if (isTop) Panel.setDot(CONFIG.videoEnabled || answerActive());
+      /*
+       * v1.13.0：三个 Enabled 开关就是任务范围。任何一项变化都要让对应模块
+       * 立刻停 / 起 —— 不能等下一轮：逐题作答一轮里就可能把好几道题问完、
+       * 甚至点了提交，晚一秒都可能多交一题。
+       */
+      if (VideoModule.video) {
+        if (videoActive()) VideoModule.applySettings();
+        else { try { VideoModule.video.pause(); } catch (e) { /* 忽略 */ } }
+      } else if (videoActive() && role === 'video') {
+        // 页面加载时视频不在范围 → 当时没接管；现在勾上了，把播放器接起来
+        // （只认 role==='video' 的 frame，避免在顶层误接管课程封面里的小视频）
+        VideoModule.start();
+      }
+      if (isTop) {
+        Panel.setDot(videoActive() || answerActive() || docActive());
+        /*
+         * v1.13.1：任务范围一变，就允许"不推进的原因"重新打一次日志 ——
+         * 否则三项全不勾 → 再勾上 → 再全不勾时，第二条"完全停止"会被
+         * noteHold 的去重逻辑吞掉，用户看不到任何反馈。
+         */
+        const sig = taskScopeList().join('+');
+        if (NextModule.scopeSig !== sig) {
+          NextModule.scopeSig = sig;
+          NextModule.holdKey = '';
+        }
+      }
       // 答题开关从关变开时，让观察循环立刻起来（不用等页面刷新）
       if (answerActive() && role === 'work' && !WorkModule.watching) WorkModule.restart();
-      /*
-       * ★ 「仅播放视频」是**自动**停用答题 / 文档的（v1.9.0），所以开关一勾上
-       * 就把已经在跑的两个模块立刻停掉 —— 不能等下一轮：逐题作答一轮里就可能
-       * 把好几道题问完、甚至点了提交，晚一秒都可能多交一题。
-       * 关掉它则恢复：答题由上面那行 restart 接上，文档这里重新起一遍。
-       */
-      if (videoOnlyMode()) {
-        WorkModule.stop();
-        if (role === 'doc') DocModule.stop();
-      } else if (role === 'doc' && CONFIG.docEnabled && DocModule.stopped) {
-        DocModule.stop();
-        DocModule.start();
+      if (!answerActive() && role === 'work') WorkModule.stop();
+      // 文档：不在范围 → 立刻停；重新勾上 → 重新起一遍
+      if (role === 'doc') {
+        if (!docActive()) DocModule.stop();
+        else if (DocModule.stopped) { DocModule.stop(); DocModule.start(); }
+      }
+      // v1.12.0：关掉「全屏翻页」时，别把页面留在全屏里
+      if (role === 'doc' && CONFIG.docFullscreen === false) {
+        DocModule.exitFullscreen('已关闭全屏翻页，退出全屏');
       }
       /*
        * 关掉「题旁显示进度」时要立刻清掉已插入的徽标。
        * 不清的话，页面上会残留一批写着"AI 作答中…"的牌子，
        * 而功能其实已经关了 —— 用户会以为脚本还在跑。
-       * 「仅播放视频」同理：答题都停了，更不该留着这些牌子。
+       * 答题不在范围时同理。
        */
-      if (!CONFIG.showProgress || videoOnlyMode()) QProgress.clearAll();
+      if (!CONFIG.showProgress || !answerActive()) QProgress.clearAll();
     };
   }
 
@@ -13184,9 +14347,14 @@ m02bUZvomA2ZLplVmVSZ35rhmuaa75rrmvua7Zr5mgibD5sTmx+bI5u9nr6eO36CnoeeiJ6LnpKe1pOd
   // 顶层加菜单命令，方便不开面板时快速开关
   try {
     GM_registerMenuCommand('▶ 开关自动答题', () => {
-      saveConfig({ answerEnabled: !CONFIG.answerEnabled });
-      log(`自动答题 → ${CONFIG.answerEnabled ? '开' : '关'}` +
-          (videoOnlyMode() ? '（注意：「仅播放视频」开启中，实际仍是停用状态）' : ''));
+      const next = !CONFIG.answerEnabled;
+      // v1.13.1：允许关掉最后一项 —— 三项全不勾就是"完全停止"，不再拦
+      saveConfig({ answerEnabled: next });
+      log(next
+        ? `任务范围：答题 → 做（当前 ${scopeText()}）`
+        : (taskScopeList().length
+          ? `任务范围：答题 → 不做（当前 ${scopeText()}）`
+          : '任务范围：三项都没勾 → 脚本完全停止（不播放、不翻页、不答题、不自动切节）'));
     });
     GM_registerMenuCommand('🔄 恢复默认配置', () => {
       saveConfig(DEFAULT_CONFIG);
