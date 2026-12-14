@@ -137,6 +137,7 @@ PR #1 同时带来了：任务范围三选（视频 / 文档 / 答题，可全�
 
 `icourse163.org/spoc/learn/...` 是另一套页面：原生 `<video>` + React 壳 + hash 路由。
 实测可行的流程与踩坑见 [`docs/07-icourse163-spoc.md`](docs/07-icourse163-spoc.md)，
+各卷作答记录（非官方答案）见 [`docs/08-icourse163-answers.md`](docs/08-icourse163-answers.md)，
 可直接执行的片段在 [`tools/icourse163/`](tools/icourse163/)：
 
 | 文件 | 作用 |
@@ -159,7 +160,8 @@ PR #1 同时带来了：任务范围三选（视频 / 文档 / 答题，可全�
 │   ├── 04-pitfalls.md           # 故障速查总表
 │   ├── 05-final-exam-answers.md # 结束性考核：50 题答案与依据
 │   ├── 06-final-exam-experience.md # 整卷作答 + 交卷踩坑复盘
-│   └── 07-icourse163-spoc.md    # 中国大学 MOOC SPOC：视频/测验/考试流程
+│   ├── 07-icourse163-spoc.md    # 中国大学 MOOC SPOC：视频/测验/考试流程
+│   └── 08-icourse163-answers.md # SPOC 各卷作答记录（非官方答案）
 ├── prompts/
 │   ├── README.md                # 四份模板怎么选、占位符怎么填
 │   ├── 01-ulearning.md          # 优学习：可整段粘给 Agent 的任务提示词
