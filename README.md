@@ -133,6 +133,19 @@ python final_exam.py --session SID submit --yes
 PR #1 同时带来了：任务范围三选（视频 / 文档 / 答题，可全不选 = 停止）、文档先全屏翻到底再退出、
 面板长说明收进「帮助 / 功能说明」。合并后 `@version` 为 **1.14.0**。
 
+### 2.8 中国大学 MOOC / icourse163 SPOC
+
+`icourse163.org/spoc/learn/...` 是另一套页面：原生 `<video>` + React 壳 + hash 路由。
+实测可行的流程与踩坑见 [`docs/07-icourse163-spoc.md`](docs/07-icourse163-spoc.md)，
+可直接执行的片段在 [`tools/icourse163/`](tools/icourse163/)：
+
+| 文件 | 作用 |
+|---|---|
+| `video_finish.js` | 4x + 跳到结尾，触发 `finished` 上报 |
+| `extract_quiz.js` | 导出当前测验的题干与选项文本 |
+| `answer_by_text.js` | 按选项**文本**作答（选项顺序每次重排，不能按字母） |
+| `clear_concurrency_modals.js` | 清掉提交时叠几十层的「并发限制」弹层 |
+
 ---
 
 ## 3. 仓库结构
@@ -145,7 +158,8 @@ PR #1 同时带来了：任务范围三选（视频 / 文档 / 答题，可全�
 │   ├── 03-bsk-environment.md    # bsk 环境、daemon 保活、evaluate/ref 的坑
 │   ├── 04-pitfalls.md           # 故障速查总表
 │   ├── 05-final-exam-answers.md # 结束性考核：50 题答案与依据
-│   └── 06-final-exam-experience.md # 整卷作答 + 交卷踩坑复盘
+│   ├── 06-final-exam-experience.md # 整卷作答 + 交卷踩坑复盘
+│   └── 07-icourse163-spoc.md    # 中国大学 MOOC SPOC：视频/测验/考试流程
 ├── prompts/
 │   ├── README.md                # 四份模板怎么选、占位符怎么填
 │   ├── 01-ulearning.md          # 优学习：可整段粘给 Agent 的任务提示词
@@ -154,6 +168,12 @@ PR #1 同时带来了：任务范围三选（视频 / 文档 / 答题，可全�
 │   └── 04-final-exam.md         # 整张结束性考核试卷提示词
 ├── tools/
 │   ├── env.sh                   # 环境初始化（PATH / BSK_AUTO_START / SESSION）
+│   ├── icourse163/
+│   │   ├── video_finish.js      # 4x + 跳到结尾
+│   │   ├── extract_quiz.js      # 导出题目与选项文本
+│   │   ├── answer_by_text.js    # 按文本作答（不按字母）
+│   │   ├── clear_concurrency_modals.js # 清「并发限制」弹层
+│   │   └── README.md
 │   ├── ulearning/
 │   │   ├── watch_one.sh         # 单视频：倍速播放 + status 轮询
 │   │   ├── probe_status.js      # 读取当前页元素的 status / viewProgress / viewTime
