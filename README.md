@@ -149,6 +149,17 @@ SPOC 参考答案见 [`docs/08-icourse163-answers.md`](docs/08-icourse163-answer
 | `answer_by_text.js` | 按选项**文本**作答（选项顺序每次重排，不能按字母） |
 | `clear_concurrency_modals.js` | 清掉提交时叠几十层的「并发限制」弹层 |
 
+### 2.9 另一条路线：纯 HTTP 协议自动化（学习笔记）
+
+整理自 [xcdoge/hust-smartcourse-cli](https://github.com/xcdoge/hust-smartcourse-cli)（MIT）：
+不启动浏览器，直接构造上报请求，可挂服务器长跑，与浏览器路线互补。
+
+- 协议逆向笔记（登录链路 / 播放签名 / 交卷字段 / 会话限流）：[`docs/10-smartcourse-http-protocol.md`](docs/10-smartcourse-http-protocol.md)
+- 两个通用分析工具（反混淆 / mArg 解析）：[`tools/smartcourse-http/`](tools/smartcourse-http/)
+
+> 浏览器路线受播放器倍速限制；HTTP 路线自己算签名，实测不限速课可 10x 稳定推进，
+> 但要自行处理 CAS 登录、三域 cookie、`playTime` 毫秒单位等整套链路。判过点同样在 `duration - 2`。
+
 ---
 
 ## 3. 仓库结构
@@ -164,7 +175,8 @@ SPOC 参考答案见 [`docs/08-icourse163-answers.md`](docs/08-icourse163-answer
 │   ├── 06-final-exam-experience.md # 整卷作答 + 交卷踩坑复盘
 │   ├── 07-icourse163-spoc.md    # 中国大学 MOOC SPOC：视频/测验/考试流程
 │   ├── 08-icourse163-answers.md # SPOC 各卷参考答案
-│   └── 09-icourse163-mooc-pe-answers.md # 普通 MOOC《大学体育》参考答案
+│   ├── 09-icourse163-mooc-pe-answers.md # 普通 MOOC《大学体育》参考答案
+│   └── 10-smartcourse-http-protocol.md # 纯 HTTP 路线：协议逆向学习笔记
 ├── prompts/
 │   ├── README.md                # 四份模板怎么选、占位符怎么填
 │   ├── 01-ulearning.md          # 优学习：可整段粘给 Agent 的任务提示词
@@ -197,6 +209,10 @@ SPOC 参考答案见 [`docs/08-icourse163-answers.md`](docs/08-icourse163-answer
 │       ├── final_exam.py        # 整张结束性考核：读题/作答/填空/复查/交卷
 │       ├── final_exam_fill.js   # 填空题 contenteditable 批量写入片段
 │       └── README.md
+│   └── smartcourse-http/
+│       ├── deobf-generic.mjs    # obfuscator.io 字符串表还原（通用）
+│       ├── parse-marg.mjs       # 卡片响应 mArg 解析（通用）
+│       └── README.md            # 来源与用法（搬运自 xcdoge/hust-smartcourse-cli）
 ├── tampermonkey/
 │   └── smartcourse.js           # 油猴脚本 v1.11.0：无密钥降级 + 陌生站点模型自适应
 ├── LICENSE

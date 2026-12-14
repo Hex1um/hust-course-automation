@@ -79,7 +79,23 @@
 
 ---
 
-## 6. 一条经验
+## 6. 协议层（纯 HTTP 路线，详见 `10-smartcourse-http-protocol.md`）
+
+| 症状 | 原因 | 处理 |
+|---|---|---|
+| 上报返回 200 但 `isPassed=false` | `userid` 用了 URL 的 `cpi` 而非 cookie 的 `_uid`，或 `playTime` 把毫秒当秒 | 换 `_uid`；`playTime` 是毫秒、`attDuration` 是秒 |
+| 403 `code=6` | `rt` 参数与课程不符（`rt_d`→0.9 / `rt_1`→1） | 从 `otherInfo` 读标记，别写死 |
+| 一口气推到底全部失败 | 服务端判非法跳转 | 按 tick 间隔 sleep，步长 `speed*tick`；判过点 `duration-2`，报满 100% 无效 |
+| 章节只抓到材料、漏掉练习题 | 卡片接口 `num` 是 tab 序号（0 材料 / 1 练习） | 两个 tab 都扫 |
+| 交卷返回一堆 HTML 而非 JSON | 表单 action 是相对地址，被解析成 `/mooc-ans/api/addStudentWorkNewWeb`（404） | 正确端点 `/mooc-ans/work/addStudentWorkNewWeb`，三种形态分别处理 |
+| 服务端返回 `success` 但批阅页我的答案为空、0 分 | 填空的 `answertype` 被自己推断的题型码覆盖了 | **沿用页面隐藏域的值**（填空=2），提交后回读批阅页 |
+| 抓卡片偶发没有 `mArg` | 并发请求触发限流 | 重试 3 次，失败超 30% 报错；解析按 `mArg\s*=\s*\{` 定位 |
+| 页面只有「暂无章节内容」 | 该课程无线上任务点（常见于线下班） | 不是会话问题，换同一门课的录播教学班 |
+| 会话 12h 过期但上报仍返回 200 | 失效不一定报错，表现是反复上报仍不通过 | 探测最终 URL 是否落在 `/logout` / `passport` / `/cas/login` |
+
+---
+
+## 7. 一条经验
 
 > **不要相信 UI 文本，相信数据模型。**
 >
