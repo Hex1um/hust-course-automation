@@ -95,7 +95,21 @@
 
 ---
 
-## 7. 一条经验
+## 7. icourse163 题目/互评层（详见 `11-ginsmooc-icourse163-quiz.md`）
+
+| 症状 | 原因 | 处理 |
+|---|---|---|
+| 取不到测验 `id` / 课程 `tid` | 参数在 hash 的 query 里，不在 search | 两处都查：`URLSearchParams(location.search)` 与 `location.hash.split('?')[1]` |
+| 新考试找不到 `input[id^="op_"]` | 新版是 React 页面，选项在 `.ant-radio-group>div` | 走同站 RPC `mocExamBean.getPaper.rpc` 取 oid，再按顺序高亮 |
+| 同站 RPC 401 / 失败 | 缺 CSRF | 从 cookie 取 `NTESSTUDYSI`，只用于同站请求，绝不发第三方 |
+| 互评评分填错档 | 一组 radio 取了第一个 | 站方评分表升序，每组取最后一个（最高档）|
+| 批量互评填到同一份 | 确认框关闭但下一份未加载的竞态 | 用 `previousFields` 比对，等表单真的换了再填下一个 |
+| 在途请求提交到已离开的页面 | 导航后异步回调仍执行 | `AbortSignal` 贯穿 sleep/waitFor/fetch，导航时 abort 并撤销同意 |
+| 页面改版后插件面板不出现 | 只认旧容器 `.learnPageContentLeft` | 兼容新旧容器，且初始化后主动 sync 一次（不等 MutationObserver）|
+
+---
+
+## 8. 一条经验
 
 > **不要相信 UI 文本，相信数据模型。**
 >

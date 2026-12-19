@@ -160,6 +160,17 @@ SPOC 参考答案见 [`docs/08-icourse163-answers.md`](docs/08-icourse163-answer
 > 浏览器路线受播放器倍速限制；HTTP 路线自己算签名，实测不限速课可 10x 稳定推进，
 > 但要自行处理 CAS 登录、三域 cookie、`playTime` 毫秒单位等整套链路。判过点同样在 `duration - 2`。
 
+### 2.10 icourse163 题目查询与互评（学习笔记）
+
+整理自 [ginnnnnncc/GinsMooc](https://github.com/ginnnnnncc/GinsMooc) 的浏览器扩展工程：
+
+- icourse163 新版 UI 选择器、题型映射、新考试 CSRF 流程、互评范式、扩展安全架构：
+  [`docs/11-ginsmooc-icourse163-quiz.md`](docs/11-ginsmooc-icourse163-quiz.md)
+- 可复用的可取消等待 / hash 参数 / CSRF 提取：`tools/icourse163/wait_and_cookie.js`
+
+> 关键借鉴：答案只**高亮展示**不替用户点选；CSRF/Cookie 只走同站 RPC、绝不发第三方；
+> 批量互评必须「确认 + 上限 + 每轮复核 + 如实汇报」。与 `docs/06` 的人工复核是同一原则。
+
 ---
 
 ## 3. 仓库结构
@@ -176,7 +187,8 @@ SPOC 参考答案见 [`docs/08-icourse163-answers.md`](docs/08-icourse163-answer
 │   ├── 07-icourse163-spoc.md    # 中国大学 MOOC SPOC：视频/测验/考试流程
 │   ├── 08-icourse163-answers.md # SPOC 各卷参考答案
 │   ├── 09-icourse163-mooc-pe-answers.md # 普通 MOOC《大学体育》参考答案
-│   └── 10-smartcourse-http-protocol.md # 纯 HTTP 路线：协议逆向学习笔记
+│   ├── 10-smartcourse-http-protocol.md # 纯 HTTP 路线：协议逆向学习笔记
+│   └── 11-ginsmooc-icourse163-quiz.md # icourse163 题目查询/互评 + 扩展安全架构
 ├── prompts/
 │   ├── README.md                # 四份模板怎么选、占位符怎么填
 │   ├── 01-ulearning.md          # 优学习：可整段粘给 Agent 的任务提示词
@@ -190,6 +202,7 @@ SPOC 参考答案见 [`docs/08-icourse163-answers.md`](docs/08-icourse163-answer
 │   │   ├── extract_quiz.js      # 导出题目与选项文本
 │   │   ├── answer_by_text.js    # 按文本作答（不按字母）
 │   │   ├── clear_concurrency_modals.js # 清「并发限制」弹层
+│   │   ├── wait_and_cookie.js   # 可取消等待 / hash 参数 / CSRF 提取
 │   │   └── README.md
 │   ├── ulearning/
 │   │   ├── watch_one.sh         # 单视频：倍速播放 + status 轮询

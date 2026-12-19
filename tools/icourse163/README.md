@@ -9,6 +9,7 @@
 | `extract_quiz.js` | 导出当前测验的题号/题型/题干/选项文本 |
 | `answer_by_text.js` | 按 `window.__ICOURSE_ANS` 的文本关键词逐题点击 |
 | `clear_concurrency_modals.js` | 清掉「并发限制」弹层，保留提交确认框 |
+| `wait_and_cookie.js` | 可取消的 `sleep`/`waitFor`、hash 路由参数提取、CSRF（`NTESSTUDYSI`）读取；提炼自 GinsMooc，见 `docs/11` |
 
 ## 典型流程
 
